@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
-import { Button, Card, Eyebrow, Screen } from '@/components/ui'
+import { Button, Card, Eyebrow, IconButton, Screen } from '@/components/ui'
 import { DEFAULT_SECRET_LABEL, type EntryDetail, type EntrySecret } from '@/data/entries/types'
 import { colors, radius, spacing, typography } from '@/theme/tokens'
 import { copySensitive } from '@/utils/clipboard'
@@ -15,27 +15,6 @@ const NOTICE_MS = 2_000
 
 const KIND_LABEL = { site: '网站', app: '应用' } as const
 
-function IconButton({
-  glyph,
-  label,
-  onPress,
-}: {
-  glyph: string
-  label: string
-  onPress: () => void
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [styles.iconButton, pressed && styles.iconButtonPressed]}
-    >
-      <Text style={styles.iconGlyph}>{glyph}</Text>
-    </Pressable>
-  )
-}
-
 /**
  * 只读详情：整页没有任何输入框，手滑也改不了任何东西。
  *
@@ -45,9 +24,11 @@ function IconButton({
 export function EntryDetailScreen({
   entry,
   onBack,
+  onEdit,
 }: {
   entry: EntryDetail
   onBack: () => void
+  onEdit: () => void
 }) {
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set())
   const [notice, setNotice] = useState('')
@@ -90,7 +71,7 @@ export function EntryDetailScreen({
           <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
             <Text style={styles.backLabel}>← 返回</Text>
           </Pressable>
-          <Button label="编辑" variant="secondary" disabled onPress={() => {}} />
+          <Button label="编辑" variant="secondary" onPress={onEdit} />
         </View>
 
         <View style={styles.head}>
@@ -244,18 +225,6 @@ const styles = StyleSheet.create({
   valueNumber: typography.number,
   valueMuted: { color: colors.inkTertiary },
   actions: { flexDirection: 'row', gap: spacing.sm },
-  iconButton: {
-    minWidth: 44,
-    minHeight: 40,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconButtonPressed: { opacity: 0.7 },
-  iconGlyph: { fontSize: 16, color: colors.inkSecondary },
   notes: { ...typography.body, color: colors.ink, lineHeight: 22 },
   times: { gap: spacing.xs, paddingTop: spacing.lg, alignItems: 'center' },
   timeLabel: { ...typography.caption, color: colors.inkTertiary },

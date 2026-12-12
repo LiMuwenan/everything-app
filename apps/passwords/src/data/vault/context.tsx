@@ -13,8 +13,8 @@ import type { CryptoPort } from '../crypto/types'
 import { getDatabase } from '../db/expo'
 import { readVaultHeader, writeVaultHeader } from '../db/vault-store'
 import { createUuid } from '../ids'
-import { createEntry, loadEntries, loadEntryDetail } from '../entries/service'
-import type { EntryDetail, EntrySummary, NewEntryInput } from '../entries/types'
+import { createEntry, deleteEntry as deleteEntryInVault, loadEntries, loadEntryDetail, updateEntry as updateEntryInVault } from '../entries/service'
+import type { EntryDetail, EntryEditInput, EntrySummary, NewEntryInput } from '../entries/types'
 import { createVault, unlockVault, type CreatedVault } from './service'
 import type { VaultHeader } from './types'
 
@@ -37,6 +37,10 @@ export interface VaultActions {
   addEntry(input: NewEntryInput): Promise<EntrySummary>
   /** 读一条详情（账号、备注、密钥都是明文）；条目不存在时返回 null */
   getEntryDetail(entryId: string): Promise<EntryDetail | null>
+  /** 保存编辑：整条覆盖，创建时间不动；列表按创建时间重新读出 */
+  updateEntry(entryId: string, input: EntryEditInput): Promise<void>
+  /** 删除条目；它的密钥由外键级联带走 */
+  deleteEntry(entryId: string): Promise<void>
 }
 
 interface VaultContextValue {
@@ -171,6 +175,50 @@ export function VaultProvider({
     [crypto, state],
   )
 
+  const updateEntry = useCallback(
+    async (entryId: string, input: EntryEditInput) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const db = await getDatabase()
+      const now = Date.now()
+      const saved = await updateEntryInVault({ db, dek: state.dek, crypto, now, entryId, input })
+      // 顺序按创建时间，修改时间变了也不能爬回列表顶部，所以整表重读
+      const entries = await loadEntries({ db, dek: state.dek, crypto })
+      setState((current) => {
+        if (current.status !== 'unlocked') return current
+        return {
+          status: 'unlocked',
+          header: { ...current.header, vaultVersion: saved.vaultVersion, updatedAt: now },
+          dek: current.dek,
+          entries,
+        }
+      })
+    },
+    [crypto, state],
+  )
+
+  const deleteEntry = useCallback(
+    async (entryId: string) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const db = await getDatabase()
+      const now = Date.now()
+      const result = await deleteEntryInVault({ db, now, entryId })
+      const entries = await loadEntries({ db, dek: state.dek, crypto })
+      setState((current) => {
+        if (current.status !== 'unlocked') return current
+        return {
+          status: 'unlocked',
+          header:
+            result.vaultVersion === null
+              ? current.header
+              : { ...current.header, vaultVersion: result.vaultVersion, updatedAt: now },
+          dek: current.dek,
+          entries,
+        }
+      })
+    },
+    [crypto, state],
+  )
+
   return (
     <VaultContext.Provider
       value={{
@@ -183,6 +231,8 @@ export function VaultProvider({
           lock,
           addEntry,
           getEntryDetail,
+          updateEntry,
+          deleteEntry,
         },
       }}
     >

@@ -64,7 +64,7 @@ export function Button({
 }: {
   label: string
   onPress: () => void
-  variant?: 'primary' | 'secondary' | 'ghost'
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
   disabled?: boolean
 }) {
   return (
@@ -78,6 +78,7 @@ export function Button({
         variant === 'primary' && styles.buttonPrimary,
         variant === 'secondary' && styles.buttonSecondary,
         variant === 'ghost' && styles.buttonGhost,
+        variant === 'danger' && styles.buttonDanger,
         pressed && !disabled && styles.buttonPressed,
         disabled && styles.buttonDisabled,
       ]}
@@ -85,11 +86,35 @@ export function Button({
       <Text
         style={[
           styles.buttonLabel,
-          variant === 'primary' ? styles.buttonLabelPrimary : styles.buttonLabelQuiet,
+          variant === 'primary' || variant === 'danger'
+            ? styles.buttonLabelPrimary
+            : styles.buttonLabelQuiet,
         ]}
       >
         {label}
       </Text>
+    </Pressable>
+  )
+}
+
+/** 方形图标按钮：👁 / ⧉ 这类单字符动作，手指可点的最小尺寸按 44×40 做 */
+export function IconButton({
+  glyph,
+  label,
+  onPress,
+}: {
+  glyph: string
+  label: string
+  onPress: () => void
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.iconButton, pressed && styles.buttonPressed]}
+    >
+      <Text style={styles.iconGlyph}>{glyph}</Text>
     </Pressable>
   )
 }
@@ -103,6 +128,7 @@ export function Field({
   secureTextEntry,
   autoFocus,
   autoComplete,
+  multiline,
 }: {
   label: string
   value: string
@@ -112,6 +138,7 @@ export function Field({
   secureTextEntry?: boolean
   autoFocus?: boolean
   autoComplete?: 'off' | 'password' | 'new-password'
+  multiline?: boolean
 }) {
   return (
     <View style={styles.field}>
@@ -126,7 +153,8 @@ export function Field({
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete={autoComplete}
-        style={[styles.input, error ? styles.inputError : null]}
+        multiline={multiline}
+        style={[styles.input, multiline && styles.inputMultiline, error ? styles.inputError : null]}
       />
       {error ? <Text style={styles.fieldError}>{error}</Text> : null}
     </View>
@@ -275,6 +303,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   buttonGhost: { backgroundColor: 'transparent' },
+  buttonDanger: { backgroundColor: colors.danger },
   buttonPressed: { opacity: 0.82 },
   buttonDisabled: { opacity: 0.4 },
   buttonLabel: { ...typography.body, fontWeight: '600' },
@@ -294,7 +323,19 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   inputError: { borderColor: colors.danger },
+  inputMultiline: { minHeight: 88, paddingTop: spacing.md, textAlignVertical: 'top' },
   fieldError: { ...typography.caption, color: colors.danger },
+  iconButton: {
+    minWidth: 44,
+    minHeight: 40,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconGlyph: { fontSize: 16, color: colors.inkSecondary },
   chip: {
     borderRadius: radius.pill,
     borderWidth: 1,

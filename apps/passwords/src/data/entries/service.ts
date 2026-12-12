@@ -4,11 +4,15 @@ import { utf8Decode, utf8Encode } from '../crypto/utf8'
 import {
   bumpVaultVersion,
   countSecretsByEntry,
+  deleteEntryRow,
+  deleteSecretRow,
   getEntryRow,
   insertEntryRow,
   insertSecretRow,
   listEntryRows,
   listSecretRowsByEntry,
+  updateEntryRow,
+  updateSecretRow,
   type SecretRow,
 } from '../db/entry-store'
 import type { Db } from '../db/types'
@@ -19,12 +23,13 @@ import {
   isCategory,
   type Category,
   type EntryDetail,
+  type EntryEditInput,
   type EntryKind,
   type EntrySecret,
   type EntrySummary,
   type NewEntryInput,
 } from './types'
-import { assertNewEntry } from './validation'
+import { assertEntryEdit, assertNewEntry, EntryValidationError } from './validation'
 
 /**
  * AAD 把密文钉在它原来的位置：
@@ -154,7 +159,8 @@ export interface LoadEntriesOptions {
 /**
  * 读列表：顺序由仓储的 `created_at DESC, id DESC` 决定，账号在领域层解密后立刻打码，
  * 明文只在这一次函数调用里存在。
- */export async function loadEntries(options: LoadEntriesOptions): Promise<EntrySummary[]> {
+ */
+export async function loadEntries(options: LoadEntriesOptions): Promise<EntrySummary[]> {
   const { db, dek, crypto } = options
   const [rows, counts] = await Promise.all([listEntryRows(db), countSecretsByEntry(db)])
 
@@ -228,3 +234,144 @@ export async function loadEntryDetail(
     secrets,
   }
 }
+
+export interface UpdateEntryOptions {
+  db: Db
+  dek: Uint8Array
+  crypto: CryptoPort
+  now: number
+  entryId: string
+  input: EntryEditInput
+}
+
+export interface SavedEntry {
+  /** 写完后的库头版本；调用方据此更新内存里的 header */
+  vaultVersion: number
+}
+
+/**
+ * 保存编辑：壳字段按表单覆盖，密钥按 `id` 分成保留、新增、删除三组。
+ *
+ * - `created_at` 不参与任何 UPDATE，创建时间从 SQL 层就改不了；
+ * - 保留的行沿用原 `id` 重新加密（AAD 不变），标签与位置按新顺序写回；
+ * - 被移出表单的行直接删掉，位置由剩下的行连续重排；
+ * - 整个保存算一次写入，`vault_version` 只 +1。
+ */
+export async function updateEntry(options: UpdateEntryOptions): Promise<SavedEntry> {
+  const { db, dek, crypto, now, entryId, input } = options
+  assertEntryEdit(input)
+
+  const existing = await getEntryRow(db, entryId)
+  if (!existing) throw new EntryValidationError('条目不存在，可能已被删除')
+
+  const existingSecrets = await listSecretRowsByEntry(db, entryId)
+  const existingIds = new Set(existingSecrets.map((secret) => secret.id))
+  for (const draft of input.secrets) {
+    if (draft.id !== null && !existingIds.has(draft.id)) {
+      throw new EntryValidationError('有一行密钥已经不在库里，请重新打开编辑')
+    }
+  }
+
+  const title = input.title.trim()
+  const username = input.username.trim()
+  const notes = input.notes.trim()
+
+  const usernameCt = username
+    ? await sealText(crypto, dek, username, entryFieldAad(entryId, 'username'))
+    : null
+  const notesCt = notes ? await sealText(crypto, dek, notes, entryFieldAad(entryId, 'notes')) : null
+
+  const keptIds = new Set(
+    input.secrets
+      .map((secret) => secret.id)
+      .filter((id): id is string => id !== null),
+  )
+  const removedIds = existingSecrets
+    .map((secret) => secret.id)
+    .filter((id) => !keptIds.has(id))
+
+  const secretUpdates: {
+    id: string
+    label: string
+    value_ct: string
+    position: number
+    updated_at: number
+  }[] = []
+  const secretInserts: SecretRow[] = []
+
+  for (const [position, draft] of input.secrets.entries()) {
+    const label = draft.label.trim() || DEFAULT_SECRET_LABEL
+    if (draft.id) {
+      secretUpdates.push({
+        id: draft.id,
+        label,
+        value_ct: await sealText(crypto, dek, draft.value, secretAad(entryId, draft.id)),
+        position,
+        updated_at: now,
+      })
+      continue
+    }
+    const secretId = createUuid(crypto)
+    secretInserts.push({
+      id: secretId,
+      entry_id: entryId,
+      label,
+      value_ct: await sealText(crypto, dek, draft.value, secretAad(entryId, secretId)),
+      position,
+      created_at: now,
+      updated_at: now,
+    })
+  }
+
+  let vaultVersion = 0
+  await db.withTransactionAsync(async () => {
+    await updateEntryRow(db, {
+      id: entryId,
+      title,
+      kind: input.kind,
+      category: input.category,
+      username_ct: usernameCt,
+      notes_ct: notesCt,
+      updated_at: now,
+    })
+    for (const id of removedIds) await deleteSecretRow(db, id)
+    for (const row of secretUpdates) await updateSecretRow(db, row)
+    for (const row of secretInserts) await insertSecretRow(db, row)
+    vaultVersion = await bumpVaultVersion(db, now)
+  })
+
+  return { vaultVersion }
+}
+
+export interface DeleteEntryOptions {
+  db: Db
+  now: number
+  entryId: string
+}
+
+export interface DeletedEntry {
+  /** 条目本来就不在时为 false：不写库、也不推版本 */
+  deleted: boolean
+  /** 真的删了才有新版本号 */
+  vaultVersion: number | null
+}
+
+/**
+ * 删条目：只发一条 DELETE，密钥靠 `secret.entry_id` 的外键级联带走。
+ *
+ * 不在库里就静默返回 false——重复删除不该把界面卡在错误里。
+ */
+export async function deleteEntry(options: DeleteEntryOptions): Promise<DeletedEntry> {
+  const { db, now, entryId } = options
+  const existing = await getEntryRow(db, entryId)
+  if (!existing) return { deleted: false, vaultVersion: null }
+
+  let vaultVersion = 0
+  await db.withTransactionAsync(async () => {
+    await deleteEntryRow(db, entryId)
+    vaultVersion = await bumpVaultVersion(db, now)
+  })
+
+  return { deleted: true, vaultVersion }
+}
+

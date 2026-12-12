@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 
 import { EntryDetailScreen } from '@/components/entry-detail'
+import { EntryEditSheet } from '@/components/entry-edit'
 import { Button, Card, Loading, Screen } from '@/components/ui'
 import type { EntryDetail } from '@/data/entries/types'
 import { useVault } from '@/data/vault/context'
@@ -27,6 +28,9 @@ export default function EntryDetailRoute() {
   const entryId = id ?? ''
   const unlocked = state.status === 'unlocked'
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
+  const [editing, setEditing] = useState(false)
+  /** 保存后 +1，触发一次重读；已经有内容时不退回 loading，避免闪一下 */
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!unlocked) return
@@ -35,6 +39,7 @@ export default function EntryDetailRoute() {
       return
     }
     let alive = true
+    setLoad((current) => (current.status === 'ready' ? current : { status: 'loading' }))
     void (async () => {
       try {
         const entry = await getEntryDetail(entryId)
@@ -51,7 +56,7 @@ export default function EntryDetailRoute() {
     return () => {
       alive = false
     }
-  }, [entryId, getEntryDetail, unlocked])
+  }, [entryId, getEntryDetail, unlocked, reloadKey])
 
   function goBack() {
     if (router.canGoBack()) router.back()
@@ -69,7 +74,26 @@ export default function EntryDetailRoute() {
   }
 
   if (load.status === 'ready') {
-    return <EntryDetailScreen entry={load.entry} onBack={goBack} />
+    const entry = load.entry
+    return (
+      <>
+        <EntryDetailScreen entry={entry} onBack={goBack} onEdit={() => setEditing(true)} />
+        <EntryEditSheet
+          visible={editing}
+          entry={entry}
+          onClose={() => setEditing(false)}
+          onSave={async (input) => {
+            await actions.updateEntry(entry.id, input)
+            setReloadKey((key) => key + 1)
+          }}
+          onDelete={async () => {
+            await actions.deleteEntry(entry.id)
+            // 条目已经没了，退回列表而不是留在一个指向已删条目的详情上
+            goBack()
+          }}
+        />
+      </>
+    )
   }
 
   const missing = load.status === 'missing'

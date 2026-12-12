@@ -32,6 +32,30 @@ export interface NewEntryInput {
   secrets: SecretDraft[]
 }
 
+/**
+ * 编辑时的一行密钥：`id` 指向库里已有的那一行，`null` 表示这一行是本次新增。
+ *
+ * 界面只交回 id 与新的标签/值，密文、position、时间都由服务层重排，
+ * 免得表单有机会改动不该动的东西。
+ */
+export interface SecretEditDraft extends SecretDraft {
+  id: string | null
+}
+
+/**
+ * 编辑条目时调用方能提供的东西。
+ *
+ * 没有 `createdAt`：创建时间在界面上只读，服务层也不会碰它。
+ */
+export interface EntryEditInput {
+  title: string
+  kind: EntryKind
+  category: Category | null
+  username: string
+  notes: string
+  secrets: SecretEditDraft[]
+}
+
 /** 列表项：账号只以掩码出现，明文不出领域层 */
 export interface EntrySummary {
   id: string

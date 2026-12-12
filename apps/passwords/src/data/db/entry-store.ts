@@ -58,6 +58,42 @@ export async function insertSecretRow(db: Db, row: SecretRow): Promise<void> {
 }
 
 /**
+ * 更新条目的壳字段。
+ *
+ * 列清单里没有 `created_at`——创建时间从这一层就不允许被改；
+ * 也没有 `id`，主键不提供改法。
+ */
+export async function updateEntryRow(
+  db: Db,
+  row: Pick<EntryRow, 'id' | 'title' | 'kind' | 'category' | 'username_ct' | 'notes_ct' | 'updated_at'>,
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE entry SET title = ?, kind = ?, category = ?, username_ct = ?, notes_ct = ?, updated_at = ? WHERE id = ?`,
+    [row.title, row.kind, row.category, row.username_ct, row.notes_ct, row.updated_at, row.id],
+  )
+}
+
+/** 更新一行已有密钥：id 与 `created_at` 不在可写列里 */
+export async function updateSecretRow(
+  db: Db,
+  row: Pick<SecretRow, 'id' | 'label' | 'value_ct' | 'position' | 'updated_at'>,
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE secret SET label = ?, value_ct = ?, position = ?, updated_at = ? WHERE id = ?`,
+    [row.label, row.value_ct, row.position, row.updated_at, row.id],
+  )
+}
+
+export async function deleteSecretRow(db: Db, id: string): Promise<void> {
+  await db.runAsync(`DELETE FROM secret WHERE id = ?`, [id])
+}
+
+/** 删条目；它的密钥由 `secret.entry_id` 的外键级联带走 */
+export async function deleteEntryRow(db: Db, id: string): Promise<void> {
+  await db.runAsync(`DELETE FROM entry WHERE id = ?`, [id])
+}
+
+/**
  * 列表读取：按创建时间倒序。
  *
  * 同一毫秒建的两条按 id 兜底排序——SQLite 不保证无 ORDER BY 时的行序，
