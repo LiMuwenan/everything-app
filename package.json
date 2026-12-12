@@ -1,0 +1,12 @@
+{
+  "name": "everything-app",
+  "private": true,
+  "packageManager": "pnpm@8.6.0",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "expo": "~58.1.1"
+  }
+}
