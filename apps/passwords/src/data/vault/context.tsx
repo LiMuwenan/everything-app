@@ -13,8 +13,8 @@ import type { CryptoPort } from '../crypto/types'
 import { getDatabase } from '../db/expo'
 import { readVaultHeader, writeVaultHeader } from '../db/vault-store'
 import { createUuid } from '../ids'
-import { createEntry, loadEntries } from '../entries/service'
-import type { EntrySummary, NewEntryInput } from '../entries/types'
+import { createEntry, loadEntries, loadEntryDetail } from '../entries/service'
+import type { EntryDetail, EntrySummary, NewEntryInput } from '../entries/types'
 import { createVault, unlockVault, type CreatedVault } from './service'
 import type { VaultHeader } from './types'
 
@@ -35,6 +35,8 @@ export interface VaultActions {
   lock(): void
   /** 新建条目：加密落库后立刻出现在列表最前面 */
   addEntry(input: NewEntryInput): Promise<EntrySummary>
+  /** 读一条详情（账号、备注、密钥都是明文）；条目不存在时返回 null */
+  getEntryDetail(entryId: string): Promise<EntryDetail | null>
 }
 
 interface VaultContextValue {
@@ -160,6 +162,15 @@ export function VaultProvider({
     [crypto, state],
   )
 
+  const getEntryDetail = useCallback(
+    async (entryId: string) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const db = await getDatabase()
+      return loadEntryDetail({ db, dek: state.dek, crypto, entryId })
+    },
+    [crypto, state],
+  )
+
   return (
     <VaultContext.Provider
       value={{
@@ -171,6 +182,7 @@ export function VaultProvider({
           unlockWithRecoveryCode,
           lock,
           addEntry,
+          getEntryDetail,
         },
       }}
     >

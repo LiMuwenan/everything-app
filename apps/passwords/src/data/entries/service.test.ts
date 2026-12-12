@@ -4,13 +4,13 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { fromBase64 } from '../base64'
+import { fromBase64, toBase64 } from '../base64'
 import { nodeCrypto as crypto } from '../crypto/node-crypto'
-import { utf8Decode } from '../crypto/utf8'
+import { utf8Decode, utf8Encode } from '../crypto/utf8'
 import { openNodeDatabase, type NodeDb } from '../db/node-adapter'
 import { writeVaultHeader } from '../db/vault-store'
 import type { VaultHeader } from '../vault/types'
-import { createEntry, entryFieldAad, loadEntries, secretAad } from './service'
+import { createEntry, entryFieldAad, loadEntries, loadEntryDetail, secretAad } from './service'
 import type { NewEntryInput } from './types'
 
 const HEADER: VaultHeader = {
@@ -220,6 +220,78 @@ describe('落盘内容', () => {
 
     const rows = await db.getAllAsync<{ value_ct: string }>(`SELECT value_ct FROM secret`)
     expect(rows[0].value_ct).not.toBe(rows[1].value_ct)
+  })
+})
+
+describe('只读详情', () => {
+  it('名称、类型、分类、账号、密钥与时间都带出来，密钥按 position 排', async () => {
+    const created = await createEntry({
+      db,
+      dek: DEK,
+      crypto,
+      now: 1_000,
+      input: input({
+        title: 'GitHub',
+        kind: 'site',
+        category: '开发',
+        username: 'alice@example.com',
+        secrets: [
+          { label: '密码', value: 'S3cret!' },
+          { label: 'API Secret', value: 'sk-live-123' },
+        ],
+      }),
+    })
+
+    const detail = await loadEntryDetail({ db, dek: DEK, crypto, entryId: created.entry.id })
+    expect(detail).toEqual({
+      id: created.entry.id,
+      title: 'GitHub',
+      kind: 'site',
+      category: '开发',
+      username: 'alice@example.com',
+      notes: '',
+      createdAt: 1_000,
+      updatedAt: 1_000,
+      secrets: [
+        { id: expect.any(String), label: '密码', value: 'S3cret!', position: 0 },
+        { id: expect.any(String), label: 'API Secret', value: 'sk-live-123', position: 1 },
+      ],
+    })
+  })
+
+  it('账号留空时详情里是空串', async () => {
+    const created = await createEntry({
+      db,
+      dek: DEK,
+      crypto,
+      now: 1_000,
+      input: input({ username: '' }),
+    })
+
+    const detail = await loadEntryDetail({ db, dek: DEK, crypto, entryId: created.entry.id })
+    expect(detail?.username).toBe('')
+  })
+
+  it('备注列有密文时解回原文（AAD 绑 notes 字段）', async () => {
+    const created = await createEntry({ db, dek: DEK, crypto, now: 1_000, input: input() })
+    const notesCt = await crypto.seal(
+      DEK,
+      utf8Encode('网银登录用，年初改过一次'),
+      entryFieldAad(created.entry.id, 'notes'),
+    )
+    await db.runAsync(`UPDATE entry SET notes_ct = ? WHERE id = ?`, [
+      toBase64(notesCt),
+      created.entry.id,
+    ])
+
+    const detail = await loadEntryDetail({ db, dek: DEK, crypto, entryId: created.entry.id })
+    expect(detail?.notes).toBe('网银登录用，年初改过一次')
+  })
+
+  it('条目不存在时返回 null，不当成错误', async () => {
+    expect(
+      await loadEntryDetail({ db, dek: DEK, crypto, entryId: 'missing-entry' }),
+    ).toBeNull()
   })
 })
 

@@ -76,6 +76,23 @@ export async function listSecretRows(db: Db): Promise<SecretRow[]> {
   )
 }
 
+/** 详情页要的一条：不存在返回 null（链接指向已删条目时不报错） */
+export async function getEntryRow(db: Db, id: string): Promise<EntryRow | null> {
+  const rows = await db.getAllAsync<EntryRow>(
+    `SELECT ${ENTRY_COLUMNS} FROM entry WHERE id = ?`,
+    [id],
+  )
+  return rows[0] ?? null
+}
+
+/** 一个条目下的全部密钥，按 position 排 */
+export async function listSecretRowsByEntry(db: Db, entryId: string): Promise<SecretRow[]> {
+  return db.getAllAsync<SecretRow>(
+    `SELECT ${SECRET_COLUMNS} FROM secret WHERE entry_id = ? ORDER BY position`,
+    [entryId],
+  )
+}
+
 /** 列表项上的「N 项」：一次 GROUP BY 拿全库，避免每个条目单独查 */
 export async function countSecretsByEntry(db: Db): Promise<Map<string, number>> {
   const rows = await db.getAllAsync<{ entry_id: string; count: number }>(

@@ -45,3 +45,26 @@ export interface EntrySummary {
   createdAt: number
   updatedAt: number
 }
+
+/** 详情页的一行密钥；`value` 是明文，只驻内存供复制与 👁 使用，不落任何存储 */
+export interface EntrySecret {
+  id: string
+  label: string
+  value: string
+  position: number
+}
+
+/** 只读详情：字段完整，含账号、备注与各密钥的明文 */
+export interface EntryDetail {
+  id: string
+  title: string
+  kind: EntryKind
+  category: Category | null
+  /** 明文；不填账号时为空串 */
+  username: string
+  /** 明文；无备注时为空串 */
+  notes: string
+  createdAt: number
+  updatedAt: number
+  secrets: EntrySecret[]
+}

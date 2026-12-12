@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { EntryFormSheet } from '@/components/entry-form'
 import { Button, Card, Chip, EmptyState, Eyebrow, Screen } from '@/components/ui'
@@ -8,16 +8,18 @@ import { colors, spacing, typography } from '@/theme/tokens'
 
 /**
  * 解锁后的列表：一行一个条目，账号只以掩码出现，分类做成 chip，右侧给「N 项」。
- * 03 票只做展示与新建；点条目进详情在 04 票。
+ * 点条目进只读详情；新建走表单一票的入口。
  */
 export function VaultListScreen({
   entries,
   onLock,
   onCreate,
+  onOpen,
 }: {
   entries: EntrySummary[]
   onLock: () => void
   onCreate: (input: NewEntryInput) => Promise<void>
+  onOpen: (entryId: string) => void
 }) {
   const [formOpen, setFormOpen] = useState(false)
 
@@ -44,7 +46,17 @@ export function VaultListScreen({
         ) : (
           <Card>
             {entries.map((entry, index) => (
-              <View key={entry.id} style={[styles.row, index > 0 && styles.rowDivider]}>
+              <Pressable
+                key={entry.id}
+                accessibilityRole="button"
+                accessibilityLabel={`打开 ${entry.title}`}
+                onPress={() => onOpen(entry.id)}
+                style={({ pressed }) => [
+                  styles.row,
+                  index > 0 && styles.rowDivider,
+                  pressed && styles.rowPressed,
+                ]}
+              >
                 <View style={styles.flex}>
                   <Text style={styles.rowTitle} numberOfLines={1}>
                     {entry.title}
@@ -54,7 +66,7 @@ export function VaultListScreen({
                   </Text>
                 </View>
                 {entry.category ? <Chip label={entry.category} /> : null}
-              </View>
+              </Pressable>
             ))}
           </Card>
         )}
@@ -95,6 +107,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.line,
   },
+  rowPressed: { opacity: 0.65 },
   rowTitle: { ...typography.body, fontWeight: '600', color: colors.ink },
   rowMeta: {
     ...typography.caption,

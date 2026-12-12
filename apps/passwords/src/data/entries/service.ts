@@ -4,9 +4,11 @@ import { utf8Decode, utf8Encode } from '../crypto/utf8'
 import {
   bumpVaultVersion,
   countSecretsByEntry,
+  getEntryRow,
   insertEntryRow,
   insertSecretRow,
   listEntryRows,
+  listSecretRowsByEntry,
   type SecretRow,
 } from '../db/entry-store'
 import type { Db } from '../db/types'
@@ -16,7 +18,9 @@ import {
   DEFAULT_SECRET_LABEL,
   isCategory,
   type Category,
+  type EntryDetail,
   type EntryKind,
+  type EntrySecret,
   type EntrySummary,
   type NewEntryInput,
 } from './types'
@@ -150,8 +154,7 @@ export interface LoadEntriesOptions {
 /**
  * 读列表：顺序由仓储的 `created_at DESC, id DESC` 决定，账号在领域层解密后立刻打码，
  * 明文只在这一次函数调用里存在。
- */
-export async function loadEntries(options: LoadEntriesOptions): Promise<EntrySummary[]> {
+ */export async function loadEntries(options: LoadEntriesOptions): Promise<EntrySummary[]> {
   const { db, dek, crypto } = options
   const [rows, counts] = await Promise.all([listEntryRows(db), countSecretsByEntry(db)])
 
@@ -172,4 +175,56 @@ export async function loadEntries(options: LoadEntriesOptions): Promise<EntrySum
       }
     }),
   )
+}
+
+export interface LoadEntryDetailOptions {
+  db: Db
+  dek: Uint8Array
+  crypto: CryptoPort
+  entryId: string
+}
+
+/**
+ * 读一条详情：账号、备注、每行密钥都就地解密。
+ *
+ * 返回 null 表示条目不存在（比如链接来自已被删掉的条目），由界面决定怎么提示，
+ * 不把它当异常抛——这不是库坏了。
+ */
+export async function loadEntryDetail(
+  options: LoadEntryDetailOptions,
+): Promise<EntryDetail | null> {
+  const { db, dek, crypto, entryId } = options
+  const row = await getEntryRow(db, entryId)
+  if (!row) return null
+
+  const secretRows = await listSecretRowsByEntry(db, entryId)
+  const username = row.username_ct
+    ? await openText(crypto, dek, row.username_ct, entryFieldAad(row.id, 'username'))
+    : ''
+  const notes = row.notes_ct
+    ? await openText(crypto, dek, row.notes_ct, entryFieldAad(row.id, 'notes'))
+    : ''
+
+  const secrets = await Promise.all(
+    secretRows.map(
+      async (secret): Promise<EntrySecret> => ({
+        id: secret.id,
+        label: secret.label,
+        value: await openText(crypto, dek, secret.value_ct, secretAad(row.id, secret.id)),
+        position: secret.position,
+      }),
+    ),
+  )
+
+  return {
+    id: row.id,
+    title: row.title,
+    kind: toKind(row.kind),
+    category: toCategory(row.category),
+    username,
+    notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    secrets,
+  }
 }

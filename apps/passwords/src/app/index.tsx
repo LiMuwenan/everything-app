@@ -1,3 +1,4 @@
+import { router } from 'expo-router'
 import { StyleSheet, Text } from 'react-native'
 
 import { Card, Loading, Screen } from '@/components/ui'
@@ -50,6 +51,7 @@ export default function IndexScreen() {
       onCreate={async (input) => {
         await actions.addEntry(input)
       }}
+      onOpen={(id) => router.push({ pathname: '/entry/[id]', params: { id } })}
     />
   )
 }
