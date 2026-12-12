@@ -35,7 +35,7 @@ export function VaultListScreen({
           </View>
           <View style={styles.headerActions}>
             <IconButton glyph="✨" label="生成密码" onPress={() => setGeneratorOpen(true)} />
-            <Button label="锁定" variant="secondary" onPress={onLock} />
+            <IconButton glyph="🔒" label="立即锁定" onPress={onLock} />
           </View>
         </View>
 

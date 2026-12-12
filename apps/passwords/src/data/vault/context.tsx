@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { AppState } from 'react-native'
 
 import { expoCrypto } from '../crypto/expo-crypto'
 import type { CryptoPort } from '../crypto/types'
@@ -15,6 +16,7 @@ import { readVaultHeader, writeVaultHeader } from '../db/vault-store'
 import { createUuid } from '../ids'
 import { createEntry, deleteEntry as deleteEntryInVault, loadEntries, loadEntryDetail, updateEntry as updateEntryInVault } from '../entries/service'
 import type { EntryDetail, EntryEditInput, EntrySummary, NewEntryInput } from '../entries/types'
+import { recordLeave, shouldLockOnReturn, wipeSecret } from './auto-lock'
 import { createVault, unlockVault, type CreatedVault } from './service'
 import type { VaultHeader } from './types'
 
@@ -60,6 +62,10 @@ export function VaultProvider({
   const [state, setState] = useState<VaultState>({ status: 'loading' })
   /** 建库中间态：库头已算好但还没写库，等用户确认恢复码后再落盘 */
   const draft = useRef<CreatedVault | null>(null)
+  /** 当前解锁态里的 DEK，锁定时据此原地抹零；与 state 里是同一个引用 */
+  const dekRef = useRef<Uint8Array | null>(null)
+  /** 离开前台的绝对时刻；只存时间戳，不挂定时器 */
+  const leftAt = useRef<number | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -87,6 +93,7 @@ export function VaultProvider({
     async (header: VaultHeader, dek: Uint8Array) => {
       const db = await getDatabase()
       const entries = await loadEntries({ db, dek, crypto })
+      dekRef.current = dek
       setState({ status: 'unlocked', header, dek, entries })
     },
     [crypto],
@@ -116,9 +123,11 @@ export function VaultProvider({
       ? created.header
       : { ...created.header, dekWrappedRecovery: null }
     await writeVaultHeader(db, header)
+    const dek = created.dek
     draft.current = null
+    dekRef.current = dek
     // 新库必然没有条目，不必再跑一次查询
-    setState({ status: 'unlocked', header, dek: created.dek, entries: [] })
+    setState({ status: 'unlocked', header, dek, entries: [] })
   }, [])
 
   const unlockWithPassword = useCallback(
@@ -139,11 +148,44 @@ export function VaultProvider({
     [crypto, enterUnlocked, state],
   )
 
+  /**
+   * 手动锁与自动锁共用：先把内存里的密钥抹零，再切回锁屏。
+   * 不依赖当前 state，所以 AppState 的监听只订阅一次。
+   * 页面上的明文（详情、编辑草稿）随路由弹回而卸载，这里不跨层去清。
+   */
   const lock = useCallback(() => {
-    if (state.status !== 'unlocked') return
-    state.dek.fill(0) // DEK 只驻内存，锁定时尽量抹掉
-    setState({ status: 'locked', header: state.header })
-  }, [state])
+    if (dekRef.current) {
+      wipeSecret(dekRef.current)
+      dekRef.current = null
+    }
+    if (draft.current) {
+      // 建库中途被锁：恢复码还没确认，密钥同样不该留在内存里
+      wipeSecret(draft.current.dek)
+      draft.current = null
+    }
+    setState((current) =>
+      current.status === 'unlocked' ? { status: 'locked', header: current.header } : current,
+    )
+  }, [])
+
+  /**
+   * 自动锁：切后台时记下绝对时刻，回前台按时间差判断。
+   * 不用 setTimeout——JS 在后台会被系统挂起，定时器不走，挂几个小时回来也照样能锁。
+   */
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      const now = Date.now()
+      if (next === 'active') {
+        const left = leftAt.current
+        leftAt.current = null
+        if (shouldLockOnReturn(left, now)) lock()
+        return
+      }
+      // background / inactive / unknown：只记第一次离开的时刻，来回切换不重置计时
+      leftAt.current = recordLeave(leftAt.current, now)
+    })
+    return () => subscription.remove()
+  }, [lock])
 
   const addEntry = useCallback(
     async (input: NewEntryInput) => {

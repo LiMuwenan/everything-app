@@ -18,7 +18,8 @@ type LoadState =
 /**
  * 详情路由：只负责取数与兜底，页面本身在 `components/entry-detail.tsx`。
  *
- * 未解锁时直接弹回入口闸门——深链接进来也不会绕过主密码；
+ * 未解锁时直接弹回入口闸门——深链接进来不会绕过主密码；自动锁或手动锁把状态切回 locked 后，
+ * 这一层立刻把详情替换成锁屏，返回键也就没有内容页可回。
  * 条目不存在不算错误，给一句提示和回列表的出口。
  */
 export default function EntryDetailRoute() {
