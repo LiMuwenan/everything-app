@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
+import { PasswordGeneratorSheet } from '@/components/password-generator'
 import { Button, Card, Eyebrow, Field, Screen } from '@/components/ui'
 import { normalizeRecoveryCode, parseRecoveryCode } from '@/data/recovery-code'
 import { colors, spacing, typography } from '@/theme/tokens'
@@ -20,6 +21,7 @@ export function UnlockScreen({
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [generatorOpen, setGeneratorOpen] = useState(false)
 
   const ready = mode === 'password' ? password.length > 0 : code.trim().length > 0
 
@@ -56,63 +58,78 @@ export function UnlockScreen({
   }
 
   return (
-    <Screen>
-      <View style={styles.header}>
-        <Eyebrow>本地加密库</Eyebrow>
-        <Text style={styles.title}>密码</Text>
-        <Text style={styles.subtitle}>
-          {mode === 'password' ? '输入主密码解锁。' : '输入建库时抄下的恢复码。'}
-        </Text>
-      </View>
-
-      <Card>
-        {mode === 'password' ? (
-          <Field
-            label="主密码"
-            value={password}
-            onChangeText={(text) => {
-              setPassword(text)
-              setError('')
-            }}
-            placeholder="输入主密码"
-            secureTextEntry
-            autoFocus
-            autoComplete="password"
-            error={hint || undefined}
-          />
-        ) : (
-          <Field
-            label="恢复码"
-            value={code}
-            onChangeText={(text) => {
-              setCode(text)
-              setError('')
-            }}
-            placeholder="XXXX-XXXX-XXXX-…"
-            autoFocus
-            error={hint || undefined}
-          />
-        )}
-
-        <View style={styles.submit}>
-          <Button
-            label={busy ? '正在解锁…' : '解锁'}
-            onPress={() => void submit()}
-            disabled={!ready || busy || codeIncomplete}
-          />
+    <>
+      <Screen>
+        <View style={styles.header}>
+          <Eyebrow>本地加密库</Eyebrow>
+          <Text style={styles.title}>密码</Text>
+          <Text style={styles.subtitle}>
+            {mode === 'password' ? '输入主密码解锁。' : '输入建库时抄下的恢复码。'}
+          </Text>
         </View>
+
+        <Card>
+          {mode === 'password' ? (
+            <Field
+              label="主密码"
+              value={password}
+              onChangeText={(text) => {
+                setPassword(text)
+                setError('')
+              }}
+              placeholder="输入主密码"
+              secureTextEntry
+              autoFocus
+              autoComplete="password"
+              error={hint || undefined}
+            />
+          ) : (
+            <Field
+              label="恢复码"
+              value={code}
+              onChangeText={(text) => {
+                setCode(text)
+                setError('')
+              }}
+              placeholder="XXXX-XXXX-XXXX-…"
+              autoFocus
+              error={hint || undefined}
+            />
+          )}
+
+          <View style={styles.submit}>
+            <Button
+              label={busy ? '正在解锁…' : '解锁'}
+              onPress={() => void submit()}
+              disabled={!ready || busy || codeIncomplete}
+            />
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => switchMode(mode === 'password' ? 'recovery' : 'password')}
+            style={styles.switchRow}
+          >
+            <Text style={styles.switchLabel}>
+              {mode === 'password' ? '忘了主密码？用恢复码' : '返回用主密码解锁'}
+            </Text>
+          </Pressable>
+        </Card>
 
         <Pressable
           accessibilityRole="button"
-          onPress={() => switchMode(mode === 'password' ? 'recovery' : 'password')}
-          style={styles.switchRow}
+          onPress={() => setGeneratorOpen(true)}
+          style={styles.generatorRow}
         >
-          <Text style={styles.switchLabel}>
-            {mode === 'password' ? '忘了主密码？用恢复码' : '返回用主密码解锁'}
-          </Text>
+          <Text style={styles.generatorLabel}>✨ 生成一个密码（不保存，也不必解锁）</Text>
         </Pressable>
-      </Card>
-    </Screen>
+      </Screen>
+
+      <PasswordGeneratorSheet
+        visible={generatorOpen}
+        onClose={() => setGeneratorOpen(false)}
+      />
+    </>
   )
 }
 
@@ -123,4 +140,6 @@ const styles = StyleSheet.create({
   submit: { marginTop: spacing.lg },
   switchRow: { paddingTop: spacing.md, alignItems: 'center' },
   switchLabel: { ...typography.caption, color: colors.accent },
+  generatorRow: { paddingTop: spacing.xl, alignItems: 'center' },
+  generatorLabel: { ...typography.caption, color: colors.inkSecondary },
 })

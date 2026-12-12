@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { EntryFormSheet } from '@/components/entry-form'
-import { Button, Card, Chip, EmptyState, Eyebrow, Screen } from '@/components/ui'
+import { PasswordGeneratorSheet } from '@/components/password-generator'
+import { Button, Card, Chip, EmptyState, Eyebrow, IconButton, Screen } from '@/components/ui'
 import type { EntrySummary, NewEntryInput } from '@/data/entries/types'
 import { colors, spacing, typography } from '@/theme/tokens'
 
 /**
  * 解锁后的列表：一行一个条目，账号只以掩码出现，分类做成 chip，右侧给「N 项」。
- * 点条目进只读详情；新建走表单一票的入口。
+ * 点条目进只读详情；新建走表单入口；✨ 直接开生成器，只生成不落库。
  */
 export function VaultListScreen({
   entries,
@@ -22,6 +23,7 @@ export function VaultListScreen({
   onOpen: (entryId: string) => void
 }) {
   const [formOpen, setFormOpen] = useState(false)
+  const [generatorOpen, setGeneratorOpen] = useState(false)
 
   return (
     <>
@@ -31,7 +33,10 @@ export function VaultListScreen({
             <Eyebrow>已解锁</Eyebrow>
             <Text style={styles.title}>密码</Text>
           </View>
-          <Button label="锁定" variant="secondary" onPress={onLock} />
+          <View style={styles.headerActions}>
+            <IconButton glyph="✨" label="生成密码" onPress={() => setGeneratorOpen(true)} />
+            <Button label="锁定" variant="secondary" onPress={onLock} />
+          </View>
         </View>
 
         <Button label="新建条目" onPress={() => setFormOpen(true)} />
@@ -79,6 +84,11 @@ export function VaultListScreen({
         onClose={() => setFormOpen(false)}
         onCreate={onCreate}
       />
+
+      <PasswordGeneratorSheet
+        visible={generatorOpen}
+        onClose={() => setGeneratorOpen(false)}
+      />
     </>
   )
 }
@@ -92,6 +102,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.lg,
   },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   title: {
     ...typography.title,
     color: colors.ink,

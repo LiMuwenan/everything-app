@@ -102,17 +102,25 @@ export function IconButton({
   glyph,
   label,
   onPress,
+  disabled,
 }: {
   glyph: string
   label: string
   onPress: () => void
+  disabled?: boolean
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled === true }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.iconButton, pressed && styles.buttonPressed]}
+      style={({ pressed }) => [
+        styles.iconButton,
+        pressed && !disabled && styles.buttonPressed,
+        disabled && styles.buttonDisabled,
+      ]}
     >
       <Text style={styles.iconGlyph}>{glyph}</Text>
     </Pressable>

@@ -3,6 +3,7 @@ import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Button, Chip, Field, IconButton, Segmented } from '@/components/ui'
+import { PasswordGeneratorSheet } from '@/components/password-generator'
 import {
   appendSecret,
   createEditDraft,
@@ -65,6 +66,8 @@ export function EntryEditSheet({
   const [toast, setToast] = useState<Toast | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  /** 生成器回填到哪一行；null 表示没打开 */
+  const [generatorRow, setGeneratorRow] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // 每次打开都从库里的最新详情重新起稿，上一次没保存的改动不留在输入框里
@@ -76,6 +79,7 @@ export function EntryEditSheet({
     setToast(null)
     setError('')
     setBusy(false)
+    setGeneratorRow(null)
     return () => {
       if (timer.current) clearTimeout(timer.current)
       timer.current = null
@@ -271,16 +275,21 @@ export function EntryEditSheet({
                     autoCorrect={false}
                     style={[styles.input, styles.labelInput]}
                   />
-                  <View style={styles.valueLine}>
-                    <TextInput
-                      value={row.value}
-                      onChangeText={(value) => setDraft((current) => updateSecret(current, row.key, { value }))}
-                      placeholder="值"
-                      placeholderTextColor={colors.inkTertiary}
-                      secureTextEntry={!revealed.has(row.key)}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      style={[styles.input, styles.valueInput]}
+                  <TextInput
+                    value={row.value}
+                    onChangeText={(value) => setDraft((current) => updateSecret(current, row.key, { value }))}
+                    placeholder="值"
+                    placeholderTextColor={colors.inkTertiary}
+                    secureTextEntry={!revealed.has(row.key)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={[styles.input, styles.valueInput]}
+                  />
+                  <View style={styles.rowActions}>
+                    <IconButton
+                      glyph="✨"
+                      label={`为${row.label.trim() || '这一行'}生成密码`}
+                      onPress={() => setGeneratorRow(row.key)}
                     />
                     <IconButton
                       glyph={revealed.has(row.key) ? '🙈' : '👁'}
@@ -345,6 +354,18 @@ export function EntryEditSheet({
           ) : null}
         </View>
       ) : null}
+
+      <PasswordGeneratorSheet
+        visible={generatorRow !== null}
+        onClose={() => setGeneratorRow(null)}
+        onUse={(password) => {
+          const target = generatorRow
+          if (!target) return
+          setDraft((current) => updateSecret(current, target, { value: password }))
+          // 回填后把这一行翻开，让用户看见填进去的是什么，而不是一片掩码
+          setRevealed((current) => new Set(current).add(target))
+        }}
+      />
     </Modal>
   )
 }
@@ -378,7 +399,7 @@ const styles = StyleSheet.create({
   hint: { ...typography.caption, color: colors.inkTertiary, lineHeight: 17 },
   secretRow: { gap: spacing.sm, paddingVertical: spacing.sm },
   secretDivider: { borderTopWidth: 1, borderTopColor: colors.line },
-  valueLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  rowActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   input: {
     ...typography.body,
     minHeight: 44,
@@ -391,7 +412,7 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   labelInput: { minHeight: 40 },
-  valueInput: { flex: 1, ...typography.number },
+  valueInput: { ...typography.number },
   error: { ...typography.caption, color: colors.danger },
   footer: {
     ...typography.caption,
