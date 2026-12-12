@@ -77,14 +77,24 @@ export interface CreatedEntry {
   vaultVersion: number
 }
 
+interface WriteNewEntryOptions {
+  db: Db
+  dek: Uint8Array
+  crypto: CryptoPort
+  /** 库版本与写入时刻用，一般取一次 `Date.now()` */
+  now: number
+  /** 条目自己的创建时间；导入时来自旧备份，手输时等于 `now` */
+  createdAt: number
+  input: NewEntryInput
+}
+
 /**
- * 新建条目：一个条目 + 若干具名密钥，一个事务落库，最后把 `vault_version` 推一格。
+ * 新建与导入共用的写入路径：一个条目 + 若干具名密封，一个事务落库，最后把 `vault_version` 推一格。
  *
  * 加密在事务外做完——scrypt 之外的 AES 虽然快，但没必要把锁持在密文生成上。
  */
-export async function createEntry(options: CreateEntryOptions): Promise<CreatedEntry> {
-  const { db, dek, crypto, now, input } = options
-  assertNewEntry(input)
+async function writeNewEntry(options: WriteNewEntryOptions): Promise<CreatedEntry> {
+  const { db, dek, crypto, now, createdAt, input } = options
 
   const title = input.title.trim()
   const entryId = createUuid(crypto)
@@ -103,8 +113,8 @@ export async function createEntry(options: CreateEntryOptions): Promise<CreatedE
       label: draft.label.trim() || DEFAULT_SECRET_LABEL,
       value_ct: await sealText(crypto, dek, draft.value, secretAad(entryId, secretId)),
       position,
-      created_at: now,
-      updated_at: now,
+      created_at: createdAt,
+      updated_at: createdAt,
     })
   }
 
@@ -117,8 +127,8 @@ export async function createEntry(options: CreateEntryOptions): Promise<CreatedE
       category: input.category,
       username_ct: usernameCt,
       notes_ct: null,
-      created_at: now,
-      updated_at: now,
+      created_at: createdAt,
+      updated_at: createdAt,
     })
     for (const row of secretRows) await insertSecretRow(db, row)
     vaultVersion = await bumpVaultVersion(db, now)
@@ -132,11 +142,41 @@ export async function createEntry(options: CreateEntryOptions): Promise<CreatedE
       category: input.category,
       maskedUsername: maskAccount(username),
       secretCount: secretRows.length,
-      createdAt: now,
-      updatedAt: now,
+      createdAt,
+      updatedAt: createdAt,
     },
     vaultVersion,
   }
+}
+
+/**
+ * 新建条目：表单口径先校验，再走共用写入路径。
+ */
+export async function createEntry(options: CreateEntryOptions): Promise<CreatedEntry> {
+  assertNewEntry(options.input)
+  return writeNewEntry({ ...options, createdAt: options.now })
+}
+
+export interface ImportEntryOptions {
+  db: Db
+  dek: Uint8Array
+  crypto: CryptoPort
+  now: number
+  /** 旧备份里的创建时间（UTC epoch ms）；界面不可编辑，导入时原样带过来 */
+  createdAt: number
+  input: NewEntryInput
+}
+
+/**
+ * 导入一条旧记录。
+ *
+ * 与表单的唯一区别是**允许空秘密值**：旧数据里有 17 条空密码、6 条一位密码，
+ * 拦下来就等于丢数据，这些记录要能进来、之后再提醒补录。
+ */
+export async function importEntry(options: ImportEntryOptions): Promise<CreatedEntry> {
+  if (!options.input.title.trim()) throw new EntryValidationError('名称不能为空')
+  if (options.input.secrets.length === 0) throw new EntryValidationError('至少要有一个秘密')
+  return writeNewEntry(options)
 }
 
 function toKind(raw: string): EntryKind {
@@ -233,6 +273,40 @@ export async function loadEntryDetail(
     updatedAt: row.updated_at,
     secrets,
   }
+}
+
+/**
+ * 导入幂等键：名称 + 账号 + 标签为「密码」的那条值。
+ *
+ * 旧 `id` 不可信也不落库，只能拿内容比对；用 `\u0000` 作分隔，避免字段里出现的普通空格造成拼接歧义。
+ */
+export function passwordTriple(title: string, username: string, password: string): string {
+  return `${title}\u0000${username}\u0000${password}`
+}
+
+/**
+ * 把库里已有的「名称 + 账号 + 密码」全部解出来，供导入比对。
+ *
+ * 顺序逐条读，同一时刻只有一条明文在内存里；136 条量级足够快。
+ */
+export async function loadPasswordTriples(options: LoadEntriesOptions): Promise<Set<string>> {
+  const { db, dek, crypto } = options
+  const rows = await listEntryRows(db)
+  const triples = new Set<string>()
+
+  for (const row of rows) {
+    const username = row.username_ct
+      ? await openText(crypto, dek, row.username_ct, entryFieldAad(row.id, 'username'))
+      : ''
+    const secretRows = await listSecretRowsByEntry(db, row.id)
+    for (const secret of secretRows) {
+      if (secret.label !== DEFAULT_SECRET_LABEL) continue
+      const value = await openText(crypto, dek, secret.value_ct, secretAad(row.id, secret.id))
+      triples.add(passwordTriple(row.title, username, value))
+    }
+  }
+
+  return triples
 }
 
 export interface UpdateEntryOptions {

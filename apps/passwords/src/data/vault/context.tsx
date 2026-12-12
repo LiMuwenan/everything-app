@@ -16,6 +16,7 @@ import { readVaultHeader, writeVaultHeader } from '../db/vault-store'
 import { createUuid } from '../ids'
 import { createEntry, deleteEntry as deleteEntryInVault, loadEntries, loadEntryDetail, updateEntry as updateEntryInVault } from '../entries/service'
 import type { EntryDetail, EntryEditInput, EntrySummary, NewEntryInput } from '../entries/types'
+import { importLegacyBackup, type ImportReport } from '../import/service'
 import { recordLeave, shouldLockOnReturn, wipeSecret } from './auto-lock'
 import { createVault, unlockVault, type CreatedVault } from './service'
 import type { VaultHeader } from './types'
@@ -43,6 +44,8 @@ export interface VaultActions {
   updateEntry(entryId: string, input: EntryEditInput): Promise<void>
   /** 删除条目；它的密钥由外键级联带走 */
   deleteEntry(entryId: string): Promise<void>
+  /** 导入旧备份全文：解析、逐条落库，结束后按报告展示三个数字与补录清单 */
+  importBackup(text: string): Promise<ImportReport>
 }
 
 interface VaultContextValue {
@@ -261,6 +264,30 @@ export function VaultProvider({
     [crypto, state],
   )
 
+  const importBackup = useCallback(
+    async (text: string) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const db = await getDatabase()
+      const now = Date.now()
+      const report = await importLegacyBackup({ db, dek: state.dek, crypto, now, text })
+      const entries = await loadEntries({ db, dek: state.dek, crypto })
+      setState((current) => {
+        if (current.status !== 'unlocked') return current
+        return {
+          status: 'unlocked',
+          header:
+            report.vaultVersion === null
+              ? current.header
+              : { ...current.header, vaultVersion: report.vaultVersion, updatedAt: now },
+          dek: current.dek,
+          entries,
+        }
+      })
+      return report
+    },
+    [crypto, state],
+  )
+
   return (
     <VaultContext.Provider
       value={{
@@ -275,6 +302,7 @@ export function VaultProvider({
           getEntryDetail,
           updateEntry,
           deleteEntry,
+          importBackup,
         },
       }}
     >

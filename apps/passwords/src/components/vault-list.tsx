@@ -2,28 +2,34 @@ import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { EntryFormSheet } from '@/components/entry-form'
+import { ImportBackupSheet } from '@/components/import-backup-sheet'
 import { PasswordGeneratorSheet } from '@/components/password-generator'
 import { Button, Card, Chip, EmptyState, Eyebrow, IconButton, Screen } from '@/components/ui'
 import type { EntrySummary, NewEntryInput } from '@/data/entries/types'
+import type { ImportReport } from '@/data/import/service'
 import { colors, spacing, typography } from '@/theme/tokens'
 
 /**
  * 解锁后的列表：一行一个条目，账号只以掩码出现，分类做成 chip，右侧给「N 项」。
  * 点条目进只读详情；新建走表单入口；✨ 直接开生成器，只生成不落库。
+ * 底部一条「导入旧备份」，空库与有条目时都能用——只在空状态提供会让人找不到第二次入口。
  */
 export function VaultListScreen({
   entries,
   onLock,
   onCreate,
   onOpen,
+  onImport,
 }: {
   entries: EntrySummary[]
   onLock: () => void
   onCreate: (input: NewEntryInput) => Promise<void>
   onOpen: (entryId: string) => void
+  onImport: (text: string) => Promise<ImportReport>
 }) {
   const [formOpen, setFormOpen] = useState(false)
   const [generatorOpen, setGeneratorOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
 
   return (
     <>
@@ -45,7 +51,14 @@ export function VaultListScreen({
           <Card muted>
             <EmptyState
               title="还没有条目"
-              description="先建一个条目：名称、账号和密码。账号在列表里只露首尾，密码只以密文存盘。"
+              description="先手动加一个，或把旧 App 导出的备份读进来；空库时两条路都在这一步。"
+              action={
+                <Button
+                  label="导入备份"
+                  variant="secondary"
+                  onPress={() => setImportOpen(true)}
+                />
+              }
             />
           </Card>
         ) : (
@@ -76,6 +89,16 @@ export function VaultListScreen({
           </Card>
         )}
 
+        {entries.length === 0 ? null : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setImportOpen(true)}
+            style={styles.importRow}
+          >
+            <Text style={styles.importLabel}>从旧 App 备份导入</Text>
+          </Pressable>
+        )}
+
         <Text style={styles.footer}>内容只存在本机；同步时也只上传加密后的库。</Text>
       </Screen>
 
@@ -88,6 +111,12 @@ export function VaultListScreen({
       <PasswordGeneratorSheet
         visible={generatorOpen}
         onClose={() => setGeneratorOpen(false)}
+      />
+
+      <ImportBackupSheet
+        visible={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImport={onImport}
       />
     </>
   )
@@ -131,4 +160,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: spacing.xxl,
   },
+  importRow: { paddingTop: spacing.lg, alignItems: 'center' },
+  importLabel: { ...typography.caption, color: colors.accent },
 })

@@ -52,6 +52,7 @@ export default function IndexScreen() {
         await actions.addEntry(input)
       }}
       onOpen={(id) => router.push({ pathname: '/entry/[id]', params: { id } })}
+      onImport={actions.importBackup}
     />
   )
 }

@@ -35,7 +35,8 @@ export const nodeCrypto: CryptoPort = {
   },
 
   async open(key, sealed, aad) {
-    if (sealed.length <= IV_BYTES + TAG_BYTES) throw new Error('密文长度不合法')
+    // 空明文是合法输入（旧备份里有空密码），此时密文正好是 IV + TAG 这么长
+    if (sealed.length < IV_BYTES + TAG_BYTES) throw new Error('密文长度不合法')
     const iv = sealed.subarray(0, IV_BYTES)
     const tag = sealed.subarray(sealed.length - TAG_BYTES)
     const ciphertext = sealed.subarray(IV_BYTES, sealed.length - TAG_BYTES)
