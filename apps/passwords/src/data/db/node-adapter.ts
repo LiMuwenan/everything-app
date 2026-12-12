@@ -13,8 +13,11 @@ export interface NodeDb extends Db {
   close(): void
 }
 
-export async function openNodeDatabase(): Promise<NodeDb> {
-  const raw = new DatabaseSync(':memory:')
+/**
+ * 打开测试库。默认内存库；传文件名时落盘，用来验「杀掉进程重开后数据还在」。
+ */
+export async function openNodeDatabase(filename = ':memory:'): Promise<NodeDb> {
+  const raw = new DatabaseSync(filename)
   // 与生产适配器保持一致：SQLite 默认关闭外键，不显式打开的话测试验不到级联删除
   raw.exec('PRAGMA foreign_keys = ON')
 

@@ -13,6 +13,8 @@ import type { CryptoPort } from '../crypto/types'
 import { getDatabase } from '../db/expo'
 import { readVaultHeader, writeVaultHeader } from '../db/vault-store'
 import { createUuid } from '../ids'
+import { createEntry, loadEntries } from '../entries/service'
+import type { EntrySummary, NewEntryInput } from '../entries/types'
 import { createVault, unlockVault, type CreatedVault } from './service'
 import type { VaultHeader } from './types'
 
@@ -21,7 +23,7 @@ export type VaultState =
   | { status: 'error'; message: string }
   | { status: 'empty' }
   | { status: 'locked'; header: VaultHeader }
-  | { status: 'unlocked'; header: VaultHeader; dek: Uint8Array }
+  | { status: 'unlocked'; header: VaultHeader; dek: Uint8Array; entries: EntrySummary[] }
 
 export interface VaultActions {
   /** 生成库头与恢复码但不落盘；返回展示用的恢复码 */
@@ -31,6 +33,8 @@ export interface VaultActions {
   unlockWithPassword(password: string): Promise<void>
   unlockWithRecoveryCode(code: string): Promise<void>
   lock(): void
+  /** 新建条目：加密落库后立刻出现在列表最前面 */
+  addEntry(input: NewEntryInput): Promise<EntrySummary>
 }
 
 interface VaultContextValue {
@@ -72,6 +76,16 @@ export function VaultProvider({
     }
   }, [])
 
+  /** 解锁与冷启动之外的入口共用：拿到 DEK 后先把列表读出来，再一次性进入已解锁态 */
+  const enterUnlocked = useCallback(
+    async (header: VaultHeader, dek: Uint8Array) => {
+      const db = await getDatabase()
+      const entries = await loadEntries({ db, dek, crypto })
+      setState({ status: 'unlocked', header, dek, entries })
+    },
+    [crypto],
+  )
+
   const beginSetup = useCallback(
     async (password: string) => {
       const created = await createVault({
@@ -97,25 +111,26 @@ export function VaultProvider({
       : { ...created.header, dekWrappedRecovery: null }
     await writeVaultHeader(db, header)
     draft.current = null
-    setState({ status: 'unlocked', header, dek: created.dek })
+    // 新库必然没有条目，不必再跑一次查询
+    setState({ status: 'unlocked', header, dek: created.dek, entries: [] })
   }, [])
 
   const unlockWithPassword = useCallback(
     async (password: string) => {
       if (state.status !== 'locked') throw new Error('库还没准备好')
       const dek = await unlockVault(state.header, { kind: 'password', password }, crypto)
-      setState({ status: 'unlocked', header: state.header, dek })
+      await enterUnlocked(state.header, dek)
     },
-    [crypto, state],
+    [crypto, enterUnlocked, state],
   )
 
   const unlockWithRecoveryCode = useCallback(
     async (code: string) => {
       if (state.status !== 'locked') throw new Error('库还没准备好')
       const dek = await unlockVault(state.header, { kind: 'recovery', code }, crypto)
-      setState({ status: 'unlocked', header: state.header, dek })
+      await enterUnlocked(state.header, dek)
     },
-    [crypto, state],
+    [crypto, enterUnlocked, state],
   )
 
   const lock = useCallback(() => {
@@ -124,9 +139,40 @@ export function VaultProvider({
     setState({ status: 'locked', header: state.header })
   }, [state])
 
+  const addEntry = useCallback(
+    async (input: NewEntryInput) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const db = await getDatabase()
+      const now = Date.now()
+      const created = await createEntry({ db, dek: state.dek, crypto, now, input })
+      setState((current) => {
+        if (current.status !== 'unlocked') return current
+        return {
+          status: 'unlocked',
+          // 库头版本随写入推进，避免内存里的 header 落后于库
+          header: { ...current.header, vaultVersion: created.vaultVersion, updatedAt: now },
+          dek: current.dek,
+          entries: [created.entry, ...current.entries],
+        }
+      })
+      return created.entry
+    },
+    [crypto, state],
+  )
+
   return (
     <VaultContext.Provider
-      value={{ state, actions: { beginSetup, completeSetup, unlockWithPassword, unlockWithRecoveryCode, lock } }}
+      value={{
+        state,
+        actions: {
+          beginSetup,
+          completeSetup,
+          unlockWithPassword,
+          unlockWithRecoveryCode,
+          lock,
+          addEntry,
+        },
+      }}
     >
       {children}
     </VaultContext.Provider>

@@ -43,7 +43,15 @@ export default function IndexScreen() {
     )
   }
 
-  return <VaultListScreen onLock={actions.lock} />
+  return (
+    <VaultListScreen
+      entries={state.entries}
+      onLock={actions.lock}
+      onCreate={async (input) => {
+        await actions.addEntry(input)
+      }}
+    />
+  )
 }
 
 const styles = StyleSheet.create({
