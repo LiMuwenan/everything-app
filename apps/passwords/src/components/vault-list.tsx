@@ -4,6 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { EntryFormSheet } from '@/components/entry-form'
 import { ImportBackupSheet } from '@/components/import-backup-sheet'
 import { PasswordGeneratorSheet } from '@/components/password-generator'
+import { SyncBar } from '@/components/sync-bar'
+import { SyncSettingsSheet } from '@/components/sync-settings-sheet'
 import { Button, Card, Chip, EmptyState, Eyebrow, IconButton, Screen } from '@/components/ui'
 import type { EntrySummary, NewEntryInput } from '@/data/entries/types'
 import type { ImportReport } from '@/data/import/service'
@@ -12,16 +14,21 @@ import { colors, spacing, typography } from '@/theme/tokens'
 /**
  * 解锁后的列表：一行一个条目，账号只以掩码出现，分类做成 chip，右侧给「N 项」。
  * 点条目进只读详情；新建走表单入口；✨ 直接开生成器，只生成不落库。
- * 底部一条「导入旧备份」，空库与有条目时都能用——只在空状态提供会让人找不到第二次入口。
+ * 底部有「从旧 App 备份导入」与坚果云同步条；同步条只在解锁后的这里出现。
  */
 export function VaultListScreen({
   entries,
+  vaultVersion,
+  deviceId,
   onLock,
   onCreate,
   onOpen,
   onImport,
 }: {
   entries: EntrySummary[]
+  /** 库头版本；与上次同步版本相减得到底部「N 处未同步」 */
+  vaultVersion: number
+  deviceId: string
   onLock: () => void
   onCreate: (input: NewEntryInput) => Promise<void>
   onOpen: (entryId: string) => void
@@ -30,6 +37,7 @@ export function VaultListScreen({
   const [formOpen, setFormOpen] = useState(false)
   const [generatorOpen, setGeneratorOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   return (
     <>
@@ -41,6 +49,7 @@ export function VaultListScreen({
           </View>
           <View style={styles.headerActions}>
             <IconButton glyph="✨" label="生成密码" onPress={() => setGeneratorOpen(true)} />
+            <IconButton glyph="⚙" label="同步设置" onPress={() => setSettingsOpen(true)} />
             <IconButton glyph="🔒" label="立即锁定" onPress={onLock} />
           </View>
         </View>
@@ -99,7 +108,15 @@ export function VaultListScreen({
           </Pressable>
         )}
 
-        <Text style={styles.footer}>内容只存在本机；同步时也只上传加密后的库。</Text>
+        <SyncBar
+          vaultVersion={vaultVersion}
+          deviceId={deviceId}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+
+        <Text style={styles.footer}>
+          不配置同步也能只用本机；开启后上传的是库快照，站点名与分类可读，账号与密码是密文。
+        </Text>
       </Screen>
 
       <EntryFormSheet
@@ -118,6 +135,8 @@ export function VaultListScreen({
         onClose={() => setImportOpen(false)}
         onImport={onImport}
       />
+
+      <SyncSettingsSheet visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </>
   )
 }

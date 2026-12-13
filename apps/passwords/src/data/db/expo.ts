@@ -27,6 +27,8 @@ export function getDatabase(): Promise<Db> {
 async function openDatabase(): Promise<Db> {
   const database = await SQLite.openDatabaseAsync(DATABASE_NAME)
   await database.execAsync('PRAGMA foreign_keys = ON')
+  // 同步要靠 checkpoint 合并 WAL 后再 VACUUM INTO，先确保库确实跑在 WAL 模式
+  await database.execAsync('PRAGMA journal_mode = WAL')
 
   const db: Db = {
     execAsync: (sql) => database.execAsync(sql),

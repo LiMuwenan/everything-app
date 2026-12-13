@@ -53,6 +53,7 @@ everything-app/
 | 编译优化 | React Compiler（`experiments.reactCompiler`） | 随 SDK 58 |
 | 本地存储 | expo-sqlite（业务数据唯一真相源） | ~58.0.18 |
 | 轻量配置存储 | @react-native-async-storage/async-storage | 2.2.0 |
+| 同步凭据 | expo-secure-store（Android Keystore） | ~58.0.4 |
 | 动效 | react-native-reanimated | 4.7.1 |
 | 手势/屏幕 | react-native-safe-area-context / react-native-screens | ~5.11.1 / ~4.30.1 |
 | 系统能力 | expo-status-bar / expo-system-ui / expo-splash-screen / expo-font / expo-constants / expo-linking | 各 ~58.0.5–58.0.17 |

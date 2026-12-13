@@ -47,6 +47,8 @@ export default function IndexScreen() {
   return (
     <VaultListScreen
       entries={state.entries}
+      vaultVersion={state.header.vaultVersion}
+      deviceId={state.header.deviceId}
       onLock={actions.lock}
       onCreate={async (input) => {
         await actions.addEntry(input)
