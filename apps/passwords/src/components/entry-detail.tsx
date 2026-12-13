@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
-import { Button, Card, Eyebrow, IconButton, Screen } from '@/components/ui'
+import { Button, Card, Eyebrow, Screen } from '@/components/ui'
 import { DEFAULT_SECRET_LABEL, type EntryDetail, type EntrySecret } from '@/data/entries/types'
 import { colors, radius, spacing, typography } from '@/theme/tokens'
 import { copySensitive } from '@/utils/clipboard'
@@ -83,69 +83,78 @@ export function EntryDetailScreen({
           </Text>
         </View>
 
-        <Card>
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>账号</Text>
-            <View style={styles.valueArea}>
-              {entry.username ? (
-                <>
-                  <Text style={styles.value}>
-                    {revealed.has('username') ? entry.username : maskAccount(entry.username)}
-                  </Text>
-                  <View style={styles.actions}>
-                    <IconButton
-                      glyph={revealed.has('username') ? '🙈' : '👁'}
-                      label={revealed.has('username') ? '隐藏账号' : '显示账号'}
-                      onPress={() => toggle('username')}
-                    />
-                    <IconButton
-                      glyph="⧉"
-                      label="复制账号"
-                      onPress={() => void copy(entry.username)}
-                    />
-                  </View>
-                </>
-              ) : (
-                <Text style={[styles.value, styles.valueMuted]}>未填写账号</Text>
-              )}
+        <View style={styles.stack}>
+          <Card>
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>账号</Text>
+              <View style={styles.valueArea}>
+                {entry.username ? (
+                  <>
+                    <Text style={styles.value}>
+                      {revealed.has('username') ? entry.username : maskAccount(entry.username)}
+                    </Text>
+                    <View style={styles.actions}>
+                      <Button
+                        compact
+                        variant="secondary"
+                        label={revealed.has('username') ? '隐藏账号' : '显示账号'}
+                        onPress={() => toggle('username')}
+                      />
+                      <Button
+                        compact
+                        variant="secondary"
+                        label="复制账号"
+                        onPress={() => void copy(entry.username)}
+                      />
+                    </View>
+                  </>
+                ) : (
+                  <Text style={[styles.value, styles.valueMuted]}>未填写账号</Text>
+                )}
+              </View>
             </View>
+          </Card>
+
+          <Card>
+            <Text style={styles.section}>密钥 · {entry.secrets.length} 项</Text>
+            {entry.secrets.length === 0 ? (
+              <Text style={[styles.value, styles.valueMuted]}>（没有密钥）</Text>
+            ) : (
+              entry.secrets.map((secret, index) => (
+                <SecretRow
+                  key={secret.id}
+                  secret={secret}
+                  isPassword={secret.id === password?.id}
+                  revealed={revealed.has(secret.id)}
+                  first={index === 0}
+                  onToggle={() => toggle(secret.id)}
+                  onCopy={() => void copy(secret.value)}
+                />
+              ))
+            )}
+          </Card>
+
+          <Card>
+            <View style={styles.sectionRow}>
+              <Text style={styles.sectionInline}>备注</Text>
+              {entry.notes ? (
+                <Button
+                  compact
+                  variant="secondary"
+                  label="复制备注"
+                  onPress={() => void copy(entry.notes)}
+                />
+              ) : null}
+            </View>
+            <Text style={[styles.notes, !entry.notes && styles.valueMuted]}>
+              {entry.notes || '（无备注）'}
+            </Text>
+          </Card>
+
+          <View style={styles.times}>
+            <Text style={styles.timeLabel}>创建 {formatDateTime(entry.createdAt)}</Text>
+            <Text style={styles.timeLabel}>更新 {formatDateTime(entry.updatedAt)}</Text>
           </View>
-        </Card>
-
-        <Card>
-          <Text style={styles.section}>密钥 · {entry.secrets.length} 项</Text>
-          {entry.secrets.length === 0 ? (
-            <Text style={[styles.value, styles.valueMuted]}>（没有密钥）</Text>
-          ) : (
-            entry.secrets.map((secret, index) => (
-              <SecretRow
-                key={secret.id}
-                secret={secret}
-                isPassword={secret.id === password?.id}
-                revealed={revealed.has(secret.id)}
-                first={index === 0}
-                onToggle={() => toggle(secret.id)}
-                onCopy={() => void copy(secret.value)}
-              />
-            ))
-          )}
-        </Card>
-
-        <Card>
-          <View style={styles.sectionRow}>
-            <Text style={styles.sectionInline}>备注</Text>
-            {entry.notes ? (
-              <IconButton glyph="⧉" label="复制备注" onPress={() => void copy(entry.notes)} />
-            ) : null}
-          </View>
-          <Text style={[styles.notes, !entry.notes && styles.valueMuted]}>
-            {entry.notes || '（无备注）'}
-          </Text>
-        </Card>
-
-        <View style={styles.times}>
-          <Text style={styles.timeLabel}>创建 {formatDateTime(entry.createdAt)}</Text>
-          <Text style={styles.timeLabel}>更新 {formatDateTime(entry.updatedAt)}</Text>
         </View>
       </Screen>
 
@@ -178,18 +187,19 @@ function SecretRow({
       <Text style={styles.fieldLabel}>{secret.label}</Text>
       <View style={styles.valueArea}>
         <Text style={[styles.value, styles.valueNumber]}>{revealed ? secret.value : MASK}</Text>
-        {isPassword ? (
-          <Button label="复制密码" onPress={onCopy} />
-        ) : (
-          <View style={styles.actions}>
-            <IconButton
-              glyph={revealed ? '🙈' : '👁'}
-              label={revealed ? `隐藏${secret.label}` : `显示${secret.label}`}
-              onPress={onToggle}
-            />
-            <IconButton glyph="⧉" label={`复制${secret.label}`} onPress={onCopy} />
-          </View>
-        )}
+        <View style={styles.actions}>
+          <Button
+            compact
+            variant="secondary"
+            label={revealed ? `隐藏${secret.label}` : `显示${secret.label}`}
+            onPress={onToggle}
+          />
+          {isPassword ? (
+            <Button compact label="复制密码" onPress={onCopy} />
+          ) : (
+            <Button compact variant="secondary" label={`复制${secret.label}`} onPress={onCopy} />
+          )}
+        </View>
       </View>
     </View>
   )
@@ -207,6 +217,8 @@ const styles = StyleSheet.create({
   backButton: { minHeight: 44, justifyContent: 'center', paddingRight: spacing.md },
   backLabel: { ...typography.body, color: colors.accent },
   head: { paddingBottom: spacing.lg, gap: spacing.xs },
+  /** 详情页几张卡之间统一留 16，账号 / 密钥 / 备注 不糊成一坨 */
+  stack: { gap: spacing.lg },
   title: { ...typography.title, color: colors.ink, marginTop: spacing.xs },
   meta: { ...typography.caption, color: colors.inkSecondary },
   section: { ...typography.section, color: colors.inkTertiary, marginBottom: spacing.sm },
@@ -224,9 +236,9 @@ const styles = StyleSheet.create({
   value: { ...typography.body, color: colors.ink, lineHeight: 22 },
   valueNumber: typography.number,
   valueMuted: { color: colors.inkTertiary },
-  actions: { flexDirection: 'row', gap: spacing.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   notes: { ...typography.body, color: colors.ink, lineHeight: 22 },
-  times: { gap: spacing.xs, paddingTop: spacing.lg, alignItems: 'center' },
+  times: { gap: spacing.xs, alignItems: 'center' },
   timeLabel: { ...typography.caption, color: colors.inkTertiary },
   toast: {
     position: 'absolute',

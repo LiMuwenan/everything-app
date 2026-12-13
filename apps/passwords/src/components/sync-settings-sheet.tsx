@@ -95,10 +95,11 @@ export function SyncSettingsSheet({
           <View style={styles.inner}>
             <View style={styles.header}>
               <Eyebrow>备份到坚果云</Eyebrow>
-              <Text style={styles.title}>手动上传本机库</Text>
+              <Text style={styles.title}>本机库与云端快照</Text>
               <Text style={styles.subtitle}>
-                不自动同步。每次点「同步」上传一份一致性快照：站点名与分类可读，
-                账号、备注和每个密码仍是密文。
+                不自动同步，由你决定方向：列表页的「只上传」「只下载」强制覆盖一边，
+                「智能同步」按版本判断该传还是该问。快照里站点名与分类可读，账号、备注与
+                每个密码仍是密文。
               </Text>
             </View>
 
@@ -122,8 +123,8 @@ export function SyncSettingsSheet({
               placeholder={DEFAULT_SYNC_DIRECTORY}
             />
             <Text style={styles.hint}>
-              目录默认 {DEFAULT_SYNC_DIRECTORY}，不存在时首次同步会自动创建。换账号或换目录
-              等于换一份云端，本机未同步数会重新计算。
+              目录相对坚果云 WebDAV 根，只填子路径即可，例如 {DEFAULT_SYNC_DIRECTORY}；
+              不存在时首次同步会自动创建。换账号或换目录等于换一份云端，本机未同步数会重新计算。
             </Text>
 
             <Button

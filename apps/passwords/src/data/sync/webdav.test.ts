@@ -18,7 +18,7 @@ import {
 const CREDENTIALS: SyncCredentials = {
   email: 'bear@example.com',
   password: 'app-pass-1234',
-  directory: '/dav/everything-app/',
+  directory: '/everything-app/',
 }
 
 interface FakeResponseInit {
@@ -103,13 +103,13 @@ const FILE_XML = `<?xml version="1.0" encoding="utf-8"?>
 </D:multistatus>`
 
 describe('目录归一化', () => {
-  it('只填目录名时补成 /dav/... 并加尾斜杠', () => {
-    expect(normalizeSyncDirectory('everything-app')).toBe('/dav/everything-app/')
+  it('只填目录名时补首尾斜杠，不额外加 /dav', () => {
+    expect(normalizeSyncDirectory('everything-app')).toBe('/everything-app/')
   })
 
-  it('接受粘贴完整 WebDAV 地址', () => {
+  it('接受粘贴完整 WebDAV 地址，只保留相对账号根的路径', () => {
     expect(normalizeSyncDirectory('https://dav.jianguoyun.com/dav/everything-app')).toBe(
-      '/dav/everything-app/',
+      '/everything-app/',
     )
   })
 
@@ -118,20 +118,26 @@ describe('目录归一化', () => {
       normalizeSyncDirectory(
         'https://dav.jianguoyun.com/dav/%E5%AF%86%E7%A0%81%E5%BA%93/',
       ),
-    ).toBe('/dav/密码库/')
-    expect(normalizeSyncDirectory('/dav/100%/')).toBe('/dav/100%/')
+    ).toBe('/密码库/')
+    expect(normalizeSyncDirectory('/100%/')).toBe('/100%/')
   })
 
-  it('已经是 /dav/ 开头时原样保留', () => {
-    expect(normalizeSyncDirectory('/dav/team/apps/')).toBe('/dav/team/apps/')
+  it('旧配置里带 /dav 前缀时剥掉，不会被再套一层', () => {
+    expect(normalizeSyncDirectory('/dav/team/apps/')).toBe('/team/apps/')
+    expect(() => normalizeSyncDirectory('/dav/')).toThrow(WebDavError)
   })
 
-  it('空目录与 .. 都拒绝', () => {
+  it('空目录、账号根与 .. 都拒绝', () => {
     expect(() => normalizeSyncDirectory('   ')).toThrow(WebDavError)
+    expect(() => normalizeSyncDirectory('/dav')).toThrow(WebDavError)
+    expect(() => normalizeSyncDirectory('/')).toThrow(WebDavError)
     expect(() => normalizeSyncDirectory('/dav/a/../b')).toThrow(WebDavError)
   })
 
-  it('文件名拼在目录后面，中文路径会按段编码', () => {
+  it('文件名拼在目录后面，中文路径会按段编码，/dav 只出现在请求地址里', () => {
+    expect(buildRemoteFileUrl('/密码库/')).toBe(
+      'https://dav.jianguoyun.com/dav/%E5%AF%86%E7%A0%81%E5%BA%93/vault.db',
+    )
     expect(buildRemoteFileUrl('/dav/密码库/')).toBe(
       'https://dav.jianguoyun.com/dav/%E5%AF%86%E7%A0%81%E5%BA%93/vault.db',
     )
@@ -197,7 +203,7 @@ describe('首次同步确保远端目录', () => {
       return fakeResponse({ status: 201 })
     })
 
-    await ensureDirectory({ ...CREDENTIALS, directory: '/dav/team/apps/' }, fetch)
+    await ensureDirectory({ ...CREDENTIALS, directory: '/team/apps/' }, fetch)
 
     expect(calls.map((call) => [call.method, call.url])).toEqual([
       ['PROPFIND', 'https://dav.jianguoyun.com/dav/team/apps/'],

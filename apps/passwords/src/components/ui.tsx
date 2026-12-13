@@ -61,11 +61,14 @@ export function Button({
   onPress,
   variant = 'primary',
   disabled,
+  compact,
 }: {
   label: string
   onPress: () => void
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost'
   disabled?: boolean
+  /** 头部一排小动作：高度收到 36，字号小一号，仍保留 44 宽的可点区域 */
+  compact?: boolean
 }) {
   return (
     <Pressable
@@ -75,10 +78,12 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        compact && styles.buttonCompact,
         variant === 'primary' && styles.buttonPrimary,
         variant === 'secondary' && styles.buttonSecondary,
         variant === 'ghost' && styles.buttonGhost,
         variant === 'danger' && styles.buttonDanger,
+        variant === 'dangerGhost' && styles.buttonDangerGhost,
         pressed && !disabled && styles.buttonPressed,
         disabled && styles.buttonDisabled,
       ]}
@@ -86,9 +91,12 @@ export function Button({
       <Text
         style={[
           styles.buttonLabel,
+          compact && styles.buttonLabelCompact,
           variant === 'primary' || variant === 'danger'
             ? styles.buttonLabelPrimary
-            : styles.buttonLabelQuiet,
+            : variant === 'dangerGhost'
+              ? styles.buttonLabelDanger
+              : styles.buttonLabelQuiet,
         ]}
       >
         {label}
@@ -304,6 +312,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  buttonCompact: { minHeight: 36, paddingHorizontal: spacing.md, borderRadius: radius.sm },
   buttonPrimary: { backgroundColor: colors.accent },
   buttonSecondary: {
     backgroundColor: colors.surface,
@@ -312,9 +321,17 @@ const styles = StyleSheet.create({
   },
   buttonGhost: { backgroundColor: 'transparent' },
   buttonDanger: { backgroundColor: colors.danger },
+  // 行内删除：只留描边与红字，不用大块红底压住一屏
+  buttonDangerGhost: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
   buttonPressed: { opacity: 0.82 },
   buttonDisabled: { opacity: 0.4 },
   buttonLabel: { ...typography.body, fontWeight: '600' },
+  buttonLabelCompact: { fontSize: 13, fontWeight: '600' },
+  buttonLabelDanger: { color: colors.danger },
   buttonLabelPrimary: { color: colors.surface },
   buttonLabelQuiet: { color: colors.ink },
   field: { gap: spacing.xs },

@@ -106,10 +106,26 @@ describe('凭据存储与校验', () => {
     expect(saved).toEqual({
       email: 'bear@example.com',
       password: 'app-pass',
-      directory: '/dav/everything-app/',
+      directory: '/everything-app/',
     })
     expect(JSON.parse(store.data['passwords.sync.credentials.v1'])).toEqual(saved)
     await expect(loadSyncCredentials(store)).resolves.toEqual(saved)
+  })
+
+  it('读旧版本存下的 /dav/... 目录时剥掉前缀，不会每次保存都多一层', async () => {
+    const store = memorySecureStore({
+      'passwords.sync.credentials.v1': JSON.stringify({
+        email: 'bear@example.com',
+        password: 'app-pass',
+        directory: '/dav/everything-app/',
+      }),
+    })
+
+    await expect(loadSyncCredentials(store)).resolves.toEqual({
+      email: 'bear@example.com',
+      password: 'app-pass',
+      directory: '/everything-app/',
+    })
   })
 
   it('邮箱或应用密码为空时拒绝保存', async () => {

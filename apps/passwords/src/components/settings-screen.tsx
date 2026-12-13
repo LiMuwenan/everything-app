@@ -3,22 +3,29 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { ChangePasswordSheet } from '@/components/change-password-sheet'
 import { RegenerateRecoverySheet } from '@/components/regenerate-recovery-sheet'
+import { SyncPanel } from '@/components/sync-panel'
 import { SyncSettingsSheet } from '@/components/sync-settings-sheet'
 import { Card, Eyebrow, Screen } from '@/components/ui'
 import { colors, spacing, typography } from '@/theme/tokens'
 
 /**
- * 解锁后的设置页：安全（改主密码、重新生成恢复码）与同步入口。
+ * 解锁后的设置页：安全（改主密码、重新生成恢复码）与坚果云同步。
  *
+ * 同步入口从列表页挪到这里：列表只负责找条目，同步是低频操作，放在设置里更干净。
  * 两项安全操作都只重包裹 DEK，条目内容不动；恢复码本身在库内不可回看，
  * 所以这里只给「重新生成」，没有「查看」。
  */
 export function SettingsScreen({
+  vaultVersion,
+  deviceId,
   onBack,
   onChangePassword,
   onResetMasterPassword,
   onRegenerateRecovery,
 }: {
+  /** 库头版本，用来算「N 处未同步」 */
+  vaultVersion: number
+  deviceId: string
   onBack: () => void
   onChangePassword: (oldPassword: string, newPassword: string) => Promise<void>
   onResetMasterPassword: (recoveryCode: string, newPassword: string) => Promise<void>
@@ -43,28 +50,29 @@ export function SettingsScreen({
           </Text>
         </View>
 
-        <Card>
-          <SettingRow
-            title="改主密码"
-            hint="验证旧密码；旧密码随后失效，条目内容不变"
-            onPress={() => setChangeOpen(true)}
-          />
-          <SettingRow
-            title="重新生成恢复码"
-            hint="验证主密码；旧恢复码立即失效，新码只显示一次"
-            onPress={() => setRecoveryOpen(true)}
-            last
-          />
-        </Card>
+        <View style={styles.stack}>
+          <Card>
+            <SettingRow
+              title="改主密码"
+              hint="验证旧密码；旧密码随后失效，条目内容不变"
+              onPress={() => setChangeOpen(true)}
+            />
+            <SettingRow
+              title="重新生成恢复码"
+              hint="验证主密码；旧恢复码立即失效，新码只显示一次"
+              onPress={() => setRecoveryOpen(true)}
+              last
+            />
+          </Card>
 
-        <Card>
-          <SettingRow
-            title="坚果云同步"
-            hint="账号、应用密码与手动同步"
-            onPress={() => setSyncOpen(true)}
-            last
-          />
-        </Card>
+          <Card>
+            <SyncPanel
+              vaultVersion={vaultVersion}
+              deviceId={deviceId}
+              onOpenSettings={() => setSyncOpen(true)}
+            />
+          </Card>
+        </View>
 
         <Text style={styles.footer}>
           恢复码只在建库或重新生成时显示一次，库内不可回看；忘记主密码时它仍能取回数据。
@@ -120,6 +128,7 @@ const styles = StyleSheet.create({
   back: { paddingTop: spacing.lg, alignSelf: 'flex-start' },
   backLabel: { ...typography.caption, color: colors.accent },
   header: { paddingTop: spacing.sm, paddingBottom: spacing.lg, gap: spacing.xs },
+  stack: { gap: spacing.lg },
   title: { ...typography.title, color: colors.ink, marginTop: spacing.xs },
   subtitle: { ...typography.caption, color: colors.inkSecondary, marginTop: spacing.xs, lineHeight: 19 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },

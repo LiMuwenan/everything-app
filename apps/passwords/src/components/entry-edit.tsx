@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
-import { Button, Chip, Field, IconButton, Segmented } from '@/components/ui'
+import { Button, Chip, Field, Segmented } from '@/components/ui'
 import { PasswordGeneratorSheet } from '@/components/password-generator'
 import {
   appendSecret,
@@ -44,7 +44,8 @@ interface Toast {
  * 编辑条目（全屏 sheet）。
  *
  * 所有改动都先落在内存草稿上：点「取消」或系统返回键直接丢掉，库里一个字节都不动。
- * 删密钥是一步 ✕ 加撤销 toast——删除也只是从草稿里拿掉一行，撤销把它原样插回原位。
+ * 删密钥是一步「删除」加撤销 toast——删除也只是从草稿里拿掉一行，撤销把它原样插回原位。
+ * 每行四个动作都写成文字（生成密码 / 显示·隐藏 / 复制 / 删除），不用图标让人猜。
  * 创建时间只展示不可改，服务层的 UPDATE 语句里也没有这一列。
  */
 export function EntryEditSheet({
@@ -286,24 +287,28 @@ export function EntryEditSheet({
                     style={[styles.input, styles.valueInput]}
                   />
                   <View style={styles.rowActions}>
-                    <IconButton
-                      glyph="✨"
-                      label={`为${row.label.trim() || '这一行'}生成密码`}
+                    <Button
+                      compact
+                      variant="secondary"
+                      label="生成密码"
                       onPress={() => setGeneratorRow(row.key)}
                     />
-                    <IconButton
-                      glyph={revealed.has(row.key) ? '🙈' : '👁'}
-                      label={revealed.has(row.key) ? '隐藏这一行的值' : '显示这一行的值'}
+                    <Button
+                      compact
+                      variant="secondary"
+                      label={revealed.has(row.key) ? '隐藏' : '显示'}
                       onPress={() => toggleRow(row.key)}
                     />
-                    <IconButton
-                      glyph="⧉"
-                      label={`复制${row.label.trim() || '这一行的值'}`}
+                    <Button
+                      compact
+                      variant="secondary"
+                      label="复制"
                       onPress={() => void copyValue(row.value)}
                     />
-                    <IconButton
-                      glyph="✕"
-                      label={`删除${row.label.trim() || '这一行'}`}
+                    <Button
+                      compact
+                      variant="dangerGhost"
+                      label="删除"
                       onPress={() => deleteRow(row.key)}
                     />
                   </View>
@@ -399,7 +404,7 @@ const styles = StyleSheet.create({
   hint: { ...typography.caption, color: colors.inkTertiary, lineHeight: 17 },
   secretRow: { gap: spacing.sm, paddingVertical: spacing.sm },
   secretDivider: { borderTopWidth: 1, borderTopColor: colors.line },
-  rowActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
+  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   input: {
     ...typography.body,
     minHeight: 44,

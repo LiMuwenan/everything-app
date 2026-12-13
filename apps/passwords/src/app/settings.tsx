@@ -14,6 +14,8 @@ export default function SettingsRoute() {
 
   return (
     <SettingsScreen
+      vaultVersion={state.header.vaultVersion}
+      deviceId={state.header.deviceId}
       onBack={() => {
         if (router.canGoBack()) router.back()
         else router.replace('/')

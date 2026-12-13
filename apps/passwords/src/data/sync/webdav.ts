@@ -4,11 +4,17 @@ import { toBase64 } from '../base64'
 import { utf8Encode } from '../crypto/utf8'
 import type { SyncCredentials } from './types'
 
-/** 坚果云 WebDAV 根地址；目录设置里只填 `/dav/...` 这一段 */
+/** 坚果云 WebDAV 根地址 */
 export const DAV_ORIGIN = 'https://dav.jianguoyun.com'
 
-/** 默认目录，与规格里的约定一致；首次同步会按需自动创建 */
-export const DEFAULT_SYNC_DIRECTORY = '/dav/everything-app/'
+/**
+ * 坚果云账号根。用户填的目录一律相对它来记，`/dav` 只在拼请求地址时补上，
+ * 免得设置页里回显出一条用户没输过的路径。
+ */
+export const DAV_ROOT = '/dav'
+
+/** 默认目录（相对账号根）；首次同步会按需自动创建 */
+export const DEFAULT_SYNC_DIRECTORY = '/everything-app/'
 
 /** 云端只放一个 SQLite 快照 */
 export const SYNC_FILE_NAME = 'vault.db'
@@ -99,8 +105,11 @@ const STATUS_TEXT: Record<number, string> = {
 }
 
 /**
- * 目录归一化：允许用户直接粘贴完整 WebDAV 地址，也允许只填 `/everything-app`。
- * 统一成 `/dav/.../`，既保证请求路径正确，也让设置页回显稳定。
+ * 目录归一化：存的是「相对坚果云账号根」的路径，形如 `/everything-app/`。
+ *
+ * 允许用户直接粘贴完整 WebDAV 地址，也允许只填目录名；旧版本存过带 `/dav` 前缀的
+ * 值，这里一并剥掉，所以读取老配置不会多套一层。请求地址由 `buildRemoteDirectoryUrl`
+ * 负责补回 `/dav`。
  */
 export function normalizeSyncDirectory(raw: string): string {
   const trimmed = raw.trim()
@@ -116,8 +125,12 @@ export function normalizeSyncDirectory(raw: string): string {
   if (!path.startsWith('/')) path = `/${path}`
   path = path.replace(/\/{2,}/g, '/')
 
-  if (path !== '/dav' && !path.startsWith('/dav/')) {
-    path = path === '/' ? '/dav/' : `/dav${path}`
+  // 账号根前缀只在内部使用：`/dav`、`/dav/`、`/dav/foo/` 都记成相对路径
+  if (path === DAV_ROOT || path === `${DAV_ROOT}/`) path = '/'
+  else if (path.startsWith(`${DAV_ROOT}/`)) path = path.slice(DAV_ROOT.length)
+
+  if (path === '/') {
+    throw new WebDavError('invalid-config', '请填一个子目录，不要把库直接放在账号根目录')
   }
   if (!path.endsWith('/')) path = `${path}/`
 
@@ -157,7 +170,7 @@ function encodeDavPath(path: string): string {
 }
 
 export function buildRemoteDirectoryUrl(directory: string): string {
-  return `${DAV_ORIGIN}${encodeDavPath(normalizeSyncDirectory(directory))}`
+  return `${DAV_ORIGIN}${DAV_ROOT}${encodeDavPath(normalizeSyncDirectory(directory))}`
 }
 
 export function buildRemoteFileUrl(directory: string, fileName: string = SYNC_FILE_NAME): string {
@@ -374,10 +387,11 @@ export async function ensureDirectory(
     return
   }
 
+  // 目录是相对账号根的路径；从账号根 `/dav` 开始逐级累积，根目录一定存在，
+  // 对它发 MKCOL 反而可能 403
   const segments = credentials.directory.split('/').filter(Boolean)
-  // 从账号根 `/dav` 开始累积；根目录一定存在，对它发 MKCOL 反而可能 403
-  let current = '/dav'
-  for (const segment of segments.slice(1)) {
+  let current = DAV_ROOT
+  for (const segment of segments) {
     current += `/${segment}`
     const response = await davRequest(
       fetchImpl,

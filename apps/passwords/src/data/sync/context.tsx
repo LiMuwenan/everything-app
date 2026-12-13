@@ -77,6 +77,10 @@ interface SyncContextValue {
   checkConnection(input: SyncCredentials): Promise<ConnectionCheck>
   /** 手动同步：远端没动直接上传；远端更新则先返回冲突，等用户选 */
   syncNow(): Promise<SyncOutcome>
+  /** 强制上传本机快照，不看云端版本。会覆盖云端当前内容，调用方先确认 */
+  uploadNow(): Promise<SyncOutcome>
+  /** 强制用云端覆盖本机。本机未上传的改动会丢，调用方先确认 */
+  downloadNow(): Promise<SyncOutcome>
   resolveConflict(choice: ConflictChoice): Promise<SyncOutcome>
   /** 关掉冲突面板，不动云端也不动本机 */
   cancelConflict(): Promise<void>
@@ -88,6 +92,27 @@ function parsedTime(value: string | null): number | null {
   if (!value) return null
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
+ * 强制下载前的最后一道闸：库 ID、格式版本、加密方式必须对得上。
+ * 这些条件不满足时覆盖本机没有意义，只会把本机库弄成打不开的样子。
+ */
+function assertCompatible(
+  local: { vaultId: string; schemaVersion: number; kdf: string },
+  remote: RemoteVaultHeader,
+): void {
+  if (remote.vaultId !== local.vaultId) {
+    throw new Error('云端是另一个密码库（库 ID 不一致），为免互相覆盖已停止下载，请确认同步目录。')
+  }
+  if (remote.schemaVersion > local.schemaVersion) {
+    throw new Error(
+      `云端库格式版本 v${remote.schemaVersion} 高于本机 v${local.schemaVersion}，请先升级 App 再下载。`,
+    )
+  }
+  if (remote.kdf !== local.kdf) {
+    throw new Error(`云端库使用了本机不支持的加密方式（${remote.kdf}），请先升级 App。`)
+  }
 }
 
 export function SyncProvider({ children }: { children: ReactNode }) {
@@ -177,6 +202,53 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     setMeta(result.meta)
     return { status: 'uploaded', uploadedAt: result.uploadedAt }
   }, [credentials])
+
+  const uploadNow = useCallback(async (): Promise<SyncOutcome> => uploadLocal(), [uploadLocal])
+
+  /**
+   * 强制下载：GET 云端库 → 落在缓存 → 验库头 → 换掉本机库 → 按当前 DEK 重读。
+   *
+   * 与冲突面板里的「用云端覆盖本机」是同一套步骤，区别只在于这里是用户主动点的，
+   * 不比对版本，所以调用方必须先让人确认会丢本机未上传的改动。
+   */
+  const downloadNow = useCallback(async (): Promise<SyncOutcome> => {
+    if (!credentials) throw new Error('还没有设置坚果云账号')
+    const currentVault = vaultStateRef.current
+    if (currentVault.status !== 'unlocked') throw new Error('请先解锁密码库')
+    const local = currentVault.header
+
+    const downloaded = await downloadVault({ credentials, fetch: deviceFetch })
+    const stagedPath = await stageDownload(downloaded.bytes)
+
+    try {
+      const remoteHeader = await inspectDatabaseFile(stagedPath)
+      if (!remoteHeader) throw new Error('云端文件里没有库头，可能不是密码库快照')
+      assertCompatible(local, remoteHeader)
+
+      const { backupPath } = await replaceDatabaseFile(stagedPath)
+      try {
+        await vault.actions.reloadFromDisk()
+      } catch (error) {
+        try {
+          await restoreDatabaseFile(backupPath)
+          await vault.actions.reloadFromDisk()
+        } catch {
+          throw new Error('云端库无法读取，恢复本机库也失败，请重启 App 后再试')
+        }
+        throw error instanceof Error ? error : new Error('云端库无法用当前主密码读取')
+      }
+
+      const now = Date.now()
+      const nextMeta = metaAfterDownload(remoteHeader, downloaded.lastModified, now)
+      await saveSyncMeta(deviceMetaStore, nextMeta)
+      setMeta(nextMeta)
+
+      discardDatabaseBackup(backupPath)
+      return { status: 'downloaded', downloadedAt: now }
+    } finally {
+      await discardStagedDownload(stagedPath)
+    }
+  }, [credentials, vault.actions])
 
   const syncNow = useCallback(async (): Promise<SyncOutcome> => {
     if (!credentials) throw new Error('还没有设置坚果云账号')
@@ -304,6 +376,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         saveSettings,
         checkConnection,
         syncNow,
+        uploadNow,
+        downloadNow,
         resolveConflict,
         cancelConflict: clearPending,
       }}
