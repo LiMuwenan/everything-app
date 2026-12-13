@@ -31,3 +31,6 @@ yarn-error.*
 
 # issue / spec 草稿（见 docs/agents/issue-tracker.md）
 .scratch/
+
+android/
+credentials.json
