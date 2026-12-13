@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
+import { SyncConflictSheet } from '@/components/sync-conflict-sheet'
 import { Button } from '@/components/ui'
 import { useSync } from '@/data/sync/context'
 import { dirtyCount } from '@/data/sync/meta'
@@ -10,7 +11,7 @@ import { formatDateTime } from '@/utils/datetime'
 type Phase =
   | { status: 'idle' }
   | { status: 'syncing' }
-  | { status: 'done'; at: number }
+  | { status: 'done'; message: string }
   | { status: 'error'; message: string }
 
 /**
@@ -29,8 +30,18 @@ export function SyncBar({
   deviceId: string
   onOpenSettings: () => void
 }) {
-  const { ready, credentials, meta, syncNow } = useSync()
+  const {
+    ready,
+    credentials,
+    meta,
+    conflict,
+    syncNow,
+    resolveConflict,
+    cancelConflict,
+  } = useSync()
   const [phase, setPhase] = useState<Phase>({ status: 'idle' })
+  /** state 更新有延迟，双指连点仍可能进两次；用 ref 卡住同一时刻只能有一次同步 */
+  const inFlight = useRef(false)
 
   // 库版本前进说明刚改过条目；换账号或换目录说明换了一份云端——上一轮提示都已过时
   useEffect(() => {
@@ -61,57 +72,99 @@ export function SyncBar({
     meta.lastSyncedDeviceId && meta.lastSyncedDeviceId !== deviceId ? '来自其他设备' : '来自本机'
 
   async function sync() {
+    if (inFlight.current) return
+    inFlight.current = true
     setPhase({ status: 'syncing' })
     try {
-      const result = await syncNow({ deviceId })
-      setPhase({ status: 'done', at: result.uploadedAt })
+      const outcome = await syncNow()
+      if (outcome.status === 'conflict') {
+        // 冲突面板由 Provider 的 conflict 状态接管，这里只退出「同步中」
+        setPhase({ status: 'idle' })
+        return
+      }
+      if (outcome.status === 'downloaded') {
+        // 下载后库头版本会变，列表和「上次同步」自然刷新；不在这里抢提示
+        setPhase({ status: 'idle' })
+        return
+      }
+      setPhase({
+        status: 'done',
+        message: outcome.conflictCopyName
+          ? `已上传；云端旧版已存为 ${outcome.conflictCopyName}`
+          : `已上传 · ${formatDateTime(outcome.uploadedAt)}`,
+      })
     } catch (error) {
       setPhase({
         status: 'error',
         message: error instanceof Error && error.message ? error.message : '同步失败，请稍后重试',
       })
+    } finally {
+      inFlight.current = false
     }
   }
 
   return (
-    <View style={styles.card}>
-      <View style={styles.summary}>
-        <View style={styles.flex}>
-          <Text style={styles.summaryTitle}>
-            {meta.lastSyncedAt
-              ? `上次同步 · ${formatDateTime(meta.lastSyncedAt)} · ${sourceLabel}`
-              : '还没同步过'}
-          </Text>
-          <Text style={styles.summaryBody}>
-            {dirty > 0 ? `${dirty} 处改动还没上传` : '本机与云端版本一致'}
-          </Text>
+    <>
+      <View style={styles.card}>
+        <View style={styles.summary}>
+          <View style={styles.flex}>
+            <Text style={styles.summaryTitle}>
+              {meta.lastSyncedAt
+                ? `上次同步 · ${formatDateTime(meta.lastSyncedAt)} · ${sourceLabel}`
+                : '还没同步过'}
+            </Text>
+            <Text style={styles.summaryBody}>
+              {dirty > 0 ? `${dirty} 处改动还没上传` : '本机与云端版本一致'}
+            </Text>
+          </View>
+          <View style={[styles.badge, dirty > 0 ? styles.badgeDirty : styles.badgeClean]}>
+            <Text
+              style={[
+                styles.badgeLabel,
+                dirty > 0 ? styles.badgeLabelDirty : styles.badgeLabelClean,
+              ]}
+            >
+              {dirty > 0 ? `${dirty} 处未同步` : '已是最新'}
+            </Text>
+          </View>
         </View>
-        <View style={[styles.badge, dirty > 0 ? styles.badgeDirty : styles.badgeClean]}>
-          <Text
-            style={[
-              styles.badgeLabel,
-              dirty > 0 ? styles.badgeLabelDirty : styles.badgeLabelClean,
-            ]}
-          >
-            {dirty > 0 ? `${dirty} 处未同步` : '已是最新'}
-          </Text>
+
+        {phase.status === 'done' ? <Text style={styles.success}>{phase.message}</Text> : null}
+        {phase.status === 'error' ? <Text style={styles.error}>{phase.message}</Text> : null}
+
+        <View style={styles.actions}>
+          <Button
+            label={syncing ? '正在与云端核对…' : '同步到坚果云'}
+            onPress={() => void sync()}
+            disabled={syncing}
+          />
+          <Button label="同步设置" variant="ghost" onPress={onOpenSettings} disabled={syncing} />
         </View>
       </View>
 
-      {phase.status === 'done' ? (
-        <Text style={styles.success}>已上传 · {formatDateTime(phase.at)}</Text>
-      ) : null}
-      {phase.status === 'error' ? <Text style={styles.error}>{phase.message}</Text> : null}
-
-      <View style={styles.actions}>
-        <Button
-          label={syncing ? '正在生成快照并上传…' : '同步到坚果云'}
-          onPress={() => void sync()}
-          disabled={syncing}
-        />
-        <Button label="同步设置" variant="ghost" onPress={onOpenSettings} disabled={syncing} />
-      </View>
-    </View>
+      <SyncConflictSheet
+        conflict={conflict}
+        onChoose={resolveConflict}
+        onCancel={cancelConflict}
+        onResolved={(outcome) => {
+          if (outcome.status === 'uploaded') {
+            setPhase({
+              status: 'done',
+              message: outcome.conflictCopyName
+                ? `已上传；云端旧版已存为 ${outcome.conflictCopyName}`
+                : `已上传 · ${formatDateTime(outcome.uploadedAt)}`,
+            })
+            return
+          }
+          if (outcome.status === 'downloaded') {
+            setPhase({
+              status: 'done',
+              message: `已用云端版本覆盖本机 · ${formatDateTime(outcome.downloadedAt)}`,
+            })
+          }
+        }}
+      />
+    </>
   )
 }
 

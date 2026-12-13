@@ -46,6 +46,11 @@ export interface VaultActions {
   deleteEntry(entryId: string): Promise<void>
   /** 导入旧备份全文：解析、逐条落库，结束后按报告展示三个数字与补录清单 */
   importBackup(text: string): Promise<ImportReport>
+  /**
+   * 同步用云端库替换本机文件后，按当前 DEK 重读库头与列表。
+   * 解密失败会抛错，调用方负责把旧库恢复回来。
+   */
+  reloadFromDisk(): Promise<void>
 }
 
 interface VaultContextValue {
@@ -288,6 +293,30 @@ export function VaultProvider({
     [crypto, state],
   )
 
+  const reloadFromDisk = useCallback(async () => {
+    if (state.status !== 'unlocked') throw new Error('库还没解锁')
+    const db = await getDatabase()
+    const header = await readVaultHeader(db)
+    if (!header) throw new Error('本地库没有库头，无法读取')
+    if (header.vaultId !== state.header.vaultId) throw new Error('云端是另一个密码库')
+    // getDatabase 期间可能已经自动锁定；别再拿被抹零的 DEK 去解密
+    if (dekRef.current !== state.dek) throw new Error('库已锁定，请重新解锁')
+
+    let entries: EntrySummary[]
+    try {
+      entries = await loadEntries({ db, dek: state.dek, crypto })
+    } catch {
+      if (dekRef.current !== state.dek) throw new Error('库已锁定，请重新解锁')
+      // 库 ID 对得上但 DEK 解不开：多半是两边密钥层级不一致，别把半个库留在界面上
+      throw new Error('云端库与当前主密码不匹配，无法读取')
+    }
+    setState((current) => {
+      // 读到一半被锁：保持锁屏，不能把已登出的会话又写回 unlocked
+      if (current.status !== 'unlocked' || current.dek !== state.dek) return current
+      return { status: 'unlocked', header, dek: state.dek, entries }
+    })
+  }, [crypto, state])
+
   return (
     <VaultContext.Provider
       value={{
@@ -303,6 +332,7 @@ export function VaultProvider({
           updateEntry,
           deleteEntry,
           importBackup,
+          reloadFromDisk,
         },
       }}
     >

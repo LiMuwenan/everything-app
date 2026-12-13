@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { SyncCredentials } from './types'
 import {
   buildRemoteFileUrl,
+  downloadFile,
   ensureDirectory,
   normalizeSyncDirectory,
   parseMultistatus,
@@ -23,10 +24,17 @@ const CREDENTIALS: SyncCredentials = {
 interface FakeResponseInit {
   status: number
   body?: string
+  bodyBytes?: Uint8Array
   headers?: Record<string, string>
 }
 
-function fakeResponse({ status, body = '', headers = {} }: FakeResponseInit): HttpResponseLike {
+function fakeResponse({
+  status,
+  body = '',
+  bodyBytes,
+  headers = {},
+}: FakeResponseInit): HttpResponseLike {
+  const bytes = bodyBytes ?? new TextEncoder().encode(body)
   return {
     status,
     statusText: String(status),
@@ -37,6 +45,7 @@ function fakeResponse({ status, body = '', headers = {} }: FakeResponseInit): Ht
       },
     },
     text: async () => body,
+    arrayBuffer: async () => bytes.slice().buffer,
   }
 }
 
@@ -251,6 +260,60 @@ describe('上传快照', () => {
       kind: 'network',
       message: expect.stringContaining('检查网络'),
     })
+  })
+})
+
+describe('下载云端库', () => {
+  const SQLITE_HEADER = new Uint8Array([
+    0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0,
+  ])
+
+  it('GET 到二进制体，并带回 Last-Modified', async () => {
+    const { fetch, calls } = recordingFetch(() =>
+      fakeResponse({
+        status: 200,
+        bodyBytes: SQLITE_HEADER,
+        headers: { 'Last-Modified': 'Sat, 13 Dec 2026 02:00:00 GMT' },
+      }),
+    )
+
+    const result = await downloadFile(CREDENTIALS, fetch)
+
+    expect(calls[0].method).toBe('GET')
+    expect(calls[0].url).toBe('https://dav.jianguoyun.com/dav/everything-app/vault.db')
+    expect(result.bytes).toEqual(SQLITE_HEADER)
+    expect(result.size).toBe(16)
+    expect(result.lastModified).toBe('Sat, 13 Dec 2026 02:00:00 GMT')
+  })
+
+  it('拿到的不是 SQLite 文件时拒绝，避免把 404 页面当库', async () => {
+    const { fetch } = recordingFetch(() =>
+      fakeResponse({ status: 200, body: '<html>not a database</html>' }),
+    )
+
+    await expect(downloadFile(CREDENTIALS, fetch)).rejects.toMatchObject({
+      kind: 'invalid-config',
+      message: expect.stringContaining('不是有效的密码库'),
+    })
+  })
+
+  it('读取响应体时连接中断，按网络错误交给重试', async () => {
+    const { fetch } = recordingFetch(() => ({
+      ...fakeResponse({ status: 200 }),
+      arrayBuffer: async () => {
+        throw new Error('socket closed')
+      },
+    }))
+
+    await expect(downloadFile(CREDENTIALS, fetch)).rejects.toMatchObject({
+      kind: 'network',
+      message: expect.stringContaining('连接中断'),
+    })
+  })
+
+  it('401 直接给出认证错误，不返回空库', async () => {
+    const { fetch } = recordingFetch(() => fakeResponse({ status: 401 }))
+    await expect(downloadFile(CREDENTIALS, fetch)).rejects.toMatchObject({ kind: 'auth' })
   })
 })
 

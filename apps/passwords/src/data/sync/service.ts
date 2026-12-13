@@ -1,10 +1,12 @@
 import type { Db } from '../db/types'
 import type { SyncCredentials, SyncMeta } from './types'
 import {
+  downloadFile,
   ensureDirectory,
   probeFile,
   uploadFile,
   WebDavError,
+  type DownloadedFile,
   type FetchLike,
 } from './webdav'
 
@@ -56,6 +58,43 @@ async function readRemoteMtime(
   } catch {
     return null
   }
+}
+
+/**
+ * 下载云端库：与上传共用同一套退避。
+ *
+ * 只在冲突判定需要读远端库头时调用；认证、权限、文件不是库这类错误立即失败，
+ * 不让人对着「正在检查云端」等 17 秒。
+ */
+export interface DownloadVaultOptions {
+  credentials: SyncCredentials
+  fetch: FetchLike
+  sleep?: (ms: number) => Promise<void>
+}
+
+export interface DownloadVaultResult extends DownloadedFile {
+  attempts: number
+}
+
+export async function downloadVault(
+  options: DownloadVaultOptions,
+): Promise<DownloadVaultResult> {
+  const { credentials, fetch } = options
+  const sleep = options.sleep ?? defaultSleep
+
+  let lastError: unknown
+  for (let attempt = 0; attempt <= SYNC_RETRY_DELAYS_MS.length; attempt += 1) {
+    try {
+      const downloaded = await downloadFile(credentials, fetch)
+      return { ...downloaded, attempts: attempt + 1 }
+    } catch (error) {
+      lastError = error
+      if (!isRetryable(error) || attempt === SYNC_RETRY_DELAYS_MS.length) break
+      await sleep(SYNC_RETRY_DELAYS_MS[attempt])
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('下载云端库失败，请稍后重试')
 }
 
 /**

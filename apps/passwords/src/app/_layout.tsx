@@ -9,8 +9,8 @@ import { colors } from '@/theme/tokens'
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <SyncProvider>
-        <VaultProvider>
+      <VaultProvider>
+        <SyncProvider>
           <StatusBar style="dark" />
           <Stack
             screenOptions={{
@@ -18,8 +18,8 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: colors.bg },
             }}
           />
-        </VaultProvider>
-      </SyncProvider>
+        </SyncProvider>
+      </VaultProvider>
     </SafeAreaProvider>
   )
 }

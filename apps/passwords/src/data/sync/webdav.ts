@@ -44,6 +44,7 @@ export interface HttpResponseLike {
   statusText: string
   headers: { get(name: string): string | null }
   text(): Promise<string>
+  arrayBuffer(): Promise<ArrayBuffer>
 }
 
 export interface FetchLike {
@@ -75,6 +76,17 @@ export interface UploadedFile {
   lastModified: string | null
   size: number
 }
+
+export interface DownloadedFile {
+  bytes: Uint8Array
+  lastModified: string | null
+  size: number
+}
+
+/** SQLite 文件头；先验这一层，避免把网关的 HTML 错误页当成库文件 */
+const SQLITE_MAGIC = [
+  0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0,
+] as const
 
 const STATUS_TEXT: Record<number, string> = {
   401: '账号或应用密码不正确',
@@ -411,6 +423,50 @@ export interface RemoteFileInfo {
   exists: boolean
   lastModified: string | null
   contentLength: number | null
+}
+
+/**
+ * GET 整个云端库，供冲突时在本地检查或覆盖。
+ *
+ * 先验 SQLite 文件头：坚果云出错时也可能返回 200 的 HTML 页面，不验就会拿去替换本机库。
+ */
+export async function downloadFile(
+  input: SyncCredentials,
+  fetchImpl: FetchLike,
+): Promise<DownloadedFile> {
+  const credentials = normalizeSyncCredentials(input)
+  const response = await davRequest(
+    fetchImpl,
+    credentials,
+    'GET',
+    buildRemoteFileUrl(credentials.directory),
+    { headers: { Accept: 'application/octet-stream' } },
+  )
+
+  if (response.status !== 200) throw errorForStatus(response.status, response.statusText)
+
+  let buffer: ArrayBuffer
+  try {
+    buffer = await response.arrayBuffer()
+  } catch {
+    throw new WebDavError('network', '下载云端库时连接中断，请检查网络后重试')
+  }
+  const bytes = new Uint8Array(buffer)
+  if (
+    bytes.length < SQLITE_MAGIC.length ||
+    SQLITE_MAGIC.some((value, index) => bytes[index] !== value)
+  ) {
+    throw new WebDavError(
+      'invalid-config',
+      '云端文件不是有效的密码库，可能上次上传中断或目录里放着别的文件。',
+    )
+  }
+
+  return {
+    bytes,
+    lastModified: response.headers.get('last-modified'),
+    size: bytes.length,
+  }
 }
 
 /**

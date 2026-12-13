@@ -7,7 +7,7 @@ import { writeVaultHeader } from '../db/vault-store'
 import { createEntry } from '../entries/service'
 import type { VaultHeader } from '../vault/types'
 import { dirtyCount, EMPTY_SYNC_META } from './meta'
-import { uploadVault, SYNC_RETRY_DELAYS_MS, type SnapshotBuilder } from './service'
+import { uploadVault, downloadVault, SYNC_RETRY_DELAYS_MS, type SnapshotBuilder } from './service'
 import type { SyncCredentials } from './types'
 import type { FetchLike, HttpResponseLike } from './webdav'
 
@@ -42,7 +42,11 @@ const DIRECTORY_XML = `<?xml version="1.0" encoding="utf-8"?>
   </D:response>
 </D:multistatus>`
 
-function response(status: number, headers: Record<string, string> = {}): HttpResponseLike {
+function response(
+  status: number,
+  headers: Record<string, string> = {},
+  bytes: Uint8Array = new Uint8Array(),
+): HttpResponseLike {
   return {
     status,
     statusText: String(status),
@@ -53,6 +57,7 @@ function response(status: number, headers: Record<string, string> = {}): HttpRes
       },
     },
     text: async () => DIRECTORY_XML,
+    arrayBuffer: async () => bytes.slice().buffer,
   }
 }
 
@@ -106,6 +111,55 @@ function snapshotBuilder(vaultVersion: number): { build: SnapshotBuilder; calls:
     calls: () => calls,
   }
 }
+
+describe('下载云端库', () => {
+  const SQLITE_HEADER = new Uint8Array([
+    0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0,
+  ])
+
+  it('服务端 5xx 后重试，退避 2 秒，成功时带回字节与 mtime', async () => {
+    let calls = 0
+    const fetch: FetchLike = async () => {
+      calls += 1
+      return calls === 1
+        ? response(503)
+        : response(200, { 'Last-Modified': 'Sat, 13 Dec 2026 02:00:00 GMT' }, SQLITE_HEADER)
+    }
+    const sleeps: number[] = []
+
+    const result = await downloadVault({
+      credentials: CREDENTIALS,
+      fetch,
+      sleep: async (ms) => {
+        sleeps.push(ms)
+      },
+    })
+
+    expect(sleeps).toEqual([2000])
+    expect(result.attempts).toBe(2)
+    expect(result.bytes).toEqual(SQLITE_HEADER)
+    expect(result.lastModified).toBe('Sat, 13 Dec 2026 02:00:00 GMT')
+  })
+
+  it('认证失败不重试', async () => {
+    let calls = 0
+    const fetch: FetchLike = async () => {
+      calls += 1
+      return response(401)
+    }
+
+    await expect(
+      downloadVault({
+        credentials: CREDENTIALS,
+        fetch,
+        sleep: async () => {
+          throw new Error('不该退避')
+        },
+      }),
+    ).rejects.toMatchObject({ kind: 'auth' })
+    expect(calls).toBe(1)
+  })
+})
 
 describe('手动上传', () => {
   it('写入让未同步数递增，上传成功后清零', async () => {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { VaultHeader } from '../vault/types'
 import { openNodeDatabase, type NodeDb } from './node-adapter'
-import { readVaultHeader, writeVaultHeader } from './vault-store'
+import { readSyncHeader, readVaultHeader, writeVaultHeader } from './vault-store'
 
 const HEADER: VaultHeader = {
   vaultId: '00000000-0000-4000-8000-000000000001',
@@ -55,5 +55,16 @@ describe('库头仓储（真 SQL）', () => {
   it('KDF 参数以 JSON 落在库头里，读回还是同一组数字', async () => {
     await writeVaultHeader(db, { ...HEADER, kdfParams: { N: 16384, r: 8, p: 1, dkLen: 32 } })
     expect((await readVaultHeader(db))?.kdfParams).toEqual({ N: 16384, r: 8, p: 1, dkLen: 32 })
+  })
+
+  it('同步判定只读五个字段，不解析 KDF 参数', async () => {
+    await writeVaultHeader(db, { ...HEADER, vaultVersion: 9 })
+    expect(await readSyncHeader(db)).toEqual({
+      vaultId: HEADER.vaultId,
+      schemaVersion: HEADER.schemaVersion,
+      vaultVersion: 9,
+      deviceId: HEADER.deviceId,
+      kdf: HEADER.kdf,
+    })
   })
 })
