@@ -239,7 +239,7 @@ AI 产生的规划与执行文档统一放在**对应 App 的 `docs/` 下**，�
 
 ### Issue tracker
 
-本地 markdown：issue 与 spec 以文件形式放在 `.scratch/<slug>/` 下，不依赖 GitHub；`.scratch/` 不提交。见 `docs/agents/issue-tracker.md`。
+本地 markdown：issue 与 spec 以文件形式放在 `.scratch/<slug>/` 下，不依赖 GitHub；`.scratch/` 随仓库提交。见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 

@@ -14,7 +14,7 @@
 
 ## 当某个技能说"publish to the issue tracker"
 
-在 `.scratch/<feature-slug>/` 下新建文件（目录不存在就先建）。`.scratch/` 不提交到 git。
+在 `.scratch/<feature-slug>/` 下新建文件（目录不存在就先建）。`.scratch/` 随仓库提交到 git。
 
 ## 当某个技能说"fetch the relevant ticket"
 
