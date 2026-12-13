@@ -18,6 +18,11 @@ import { createEntry, deleteEntry as deleteEntryInVault, loadEntries, loadEntryD
 import type { EntryDetail, EntryEditInput, EntrySummary, NewEntryInput } from '../entries/types'
 import { importLegacyBackup, type ImportReport } from '../import/service'
 import { recordLeave, shouldLockOnReturn, wipeSecret } from './auto-lock'
+import {
+  changeMasterPassword as changeMasterPasswordInVault,
+  regenerateRecoveryCode as regenerateRecoveryCodeInVault,
+  resetMasterPasswordWithRecovery,
+} from './keys'
 import { createVault, unlockVault, type CreatedVault } from './service'
 import type { VaultHeader } from './types'
 
@@ -51,6 +56,12 @@ export interface VaultActions {
    * 解密失败会抛错，调用方负责把旧库恢复回来。
    */
   reloadFromDisk(): Promise<void>
+  /** 改主密码：验证旧密码，只重包裹 DEK，条目一行不动、旧密码随后失效 */
+  changeMasterPassword(oldPassword: string, newPassword: string): Promise<void>
+  /** 忘了主密码：用恢复码验证后设新密码；恢复码本身仍然有效 */
+  resetMasterPassword(recoveryCode: string, newPassword: string): Promise<void>
+  /** 重新生成恢复码：验证主密码，返回新码原文（界面只展示这一次） */
+  regenerateRecoveryCode(password: string): Promise<string>
 }
 
 interface VaultContextValue {
@@ -317,6 +328,70 @@ export function VaultProvider({
     })
   }, [crypto, state])
 
+  /**
+   * 密钥轮换共用出口：新库头落盘，内存里的 header 跟上。
+   *
+   * 轮换期间被自动锁了也照常写盘——这次轮换确实已经发生，云端迟早要拿到新包裹；
+   * 但绝不把已经登出的会话写回 unlocked。
+   */
+  const persistRotatedHeader = useCallback(async (header: VaultHeader) => {
+    const db = await getDatabase()
+    await writeVaultHeader(db, header)
+    setState((current) =>
+      current.status === 'unlocked' && current.dek === dekRef.current
+        ? { ...current, header }
+        : current,
+    )
+  }, [])
+
+  const changeMasterPassword = useCallback(
+    async (oldPassword: string, newPassword: string) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const header = await changeMasterPasswordInVault({
+        header: state.header,
+        dek: state.dek,
+        crypto,
+        now: Date.now(),
+        oldPassword,
+        newPassword,
+      })
+      await persistRotatedHeader(header)
+    },
+    [crypto, persistRotatedHeader, state],
+  )
+
+  const resetMasterPassword = useCallback(
+    async (recoveryCode: string, newPassword: string) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const header = await resetMasterPasswordWithRecovery({
+        header: state.header,
+        dek: state.dek,
+        crypto,
+        now: Date.now(),
+        recoveryCode,
+        newPassword,
+      })
+      await persistRotatedHeader(header)
+    },
+    [crypto, persistRotatedHeader, state],
+  )
+
+  const regenerateRecoveryCode = useCallback(
+    async (password: string) => {
+      if (state.status !== 'unlocked') throw new Error('库还没解锁')
+      const rotated = await regenerateRecoveryCodeInVault({
+        header: state.header,
+        dek: state.dek,
+        crypto,
+        now: Date.now(),
+        password,
+      })
+      await persistRotatedHeader(rotated.header)
+      return rotated.recoveryCode
+    },
+    [crypto, persistRotatedHeader, state],
+  )
+
   return (
     <VaultContext.Provider
       value={{
@@ -333,6 +408,9 @@ export function VaultProvider({
           deleteEntry,
           importBackup,
           reloadFromDisk,
+          changeMasterPassword,
+          resetMasterPassword,
+          regenerateRecoveryCode,
         },
       }}
     >

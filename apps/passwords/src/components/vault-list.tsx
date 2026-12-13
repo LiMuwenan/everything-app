@@ -1,3 +1,4 @@
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
@@ -49,7 +50,7 @@ export function VaultListScreen({
           </View>
           <View style={styles.headerActions}>
             <IconButton glyph="✨" label="生成密码" onPress={() => setGeneratorOpen(true)} />
-            <IconButton glyph="⚙" label="同步设置" onPress={() => setSettingsOpen(true)} />
+            <IconButton glyph="⚙" label="设置" onPress={() => router.push('/settings')} />
             <IconButton glyph="🔒" label="立即锁定" onPress={onLock} />
           </View>
         </View>
