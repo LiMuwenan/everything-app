@@ -17,6 +17,20 @@ const INCOMING_NAME = 'passwords-incoming.db'
 /** 覆盖前把旧库改名到这里；新库能正常读取后才删 */
 const BACKUP_NAME = 'passwords.db.replaced'
 
+/**
+ * 库目录的 `file://` URI。
+ *
+ * `expo-sqlite` 给的 `defaultDatabaseDirectory` 是裸路径，而 `expo-file-system` 的原生 `File`
+ * 只接受带 scheme 的 URI（裸路径会被解析成相对 URI，原生侧 `File(URI)` 直接抛
+ * `URI is not absolute`），所以这里统一补上。
+ */
+const DATABASE_DIRECTORY_URI = toFileUri(SQLite.defaultDatabaseDirectory)
+
+/** 打开库目录里的某个文件；所有 `File` 构造都必须走这里，别直接拼裸路径 */
+function databaseFile(name: string): File {
+  return new File(`${DATABASE_DIRECTORY_URI}/${name}`)
+}
+
 let opening: Promise<Db> | null = null
 let active: SQLite.SQLiteDatabase | null = null
 let activePath: string | null = null
@@ -79,8 +93,8 @@ export async function closeDatabase(): Promise<void> {
  * 这个窗口只有一次 rename，但不处理的话下次会打开一个空库。
  */
 async function recoverInterruptedReplacement(): Promise<void> {
-  const target = new File(SQLite.defaultDatabaseDirectory, DATABASE_NAME)
-  const backup = new File(SQLite.defaultDatabaseDirectory, BACKUP_NAME)
+  const target = databaseFile(DATABASE_NAME)
+  const backup = databaseFile(BACKUP_NAME)
   if (!target.exists && backup.exists) await backup.move(target)
 }
 
@@ -171,8 +185,8 @@ export async function replaceDatabaseFile(stagedPath: string): Promise<ReplacedD
   const staged = new File(toFileUri(stagedPath))
   if (!staged.exists) throw new Error('下载的云端库不存在，请重新同步')
 
-  const incoming = new File(SQLite.defaultDatabaseDirectory, INCOMING_NAME)
-  const backup = new File(SQLite.defaultDatabaseDirectory, BACKUP_NAME)
+  const incoming = databaseFile(INCOMING_NAME)
+  const backup = databaseFile(BACKUP_NAME)
   const incomingUri = incoming.uri
   const backupUri = backup.uri
   // 这两个文件必须清干净才能开始：残留的 backup 会在失败回滚时被误当成旧库

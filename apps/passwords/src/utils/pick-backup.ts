@@ -10,14 +10,16 @@ export interface PickedBackup {
 /**
  * 让用户选一个备份文件并读成文本。
  *
- * 选择器会先把文件复制到缓存目录，一是为了拿到稳定的 `file://` 路径（内容提供者的
- * `content://` 在部分机型上读不了），二是大文件不必整块走桥。读完立刻删掉这份明文副本，
- * 业务层不落任何中间文件。
+ * 直接读选择器返回的 `content://` URI，不让选择器往缓存里拷副本：一是密码备份的明文
+ * 不该在磁盘上多留一份，二是在 Expo Go 这类按体验隔离文件权限的宿主里，选择器的副本
+ * 落在应用级缓存，`File.text()` 会被判成「没有 READ 权限」。
+ *
+ * 因此也不做任何删除动作——那个 URI 指向用户自己的文件，不能动。
  */
 export async function pickBackupFile(): Promise<PickedBackup | null> {
   const result = await DocumentPicker.getDocumentAsync({
     type: '*/*',
-    copyToCacheDirectory: true,
+    copyToCacheDirectory: false,
     multiple: false,
   })
   if (result.canceled) return null
@@ -25,16 +27,6 @@ export async function pickBackupFile(): Promise<PickedBackup | null> {
   const asset = result.assets?.[0]
   if (!asset) return null
 
-  const file = new File(asset.uri)
-  try {
-    const text = await file.text()
-    return { name: asset.name, text }
-  } finally {
-    // 缓存副本里是明文密码，读进内存后不留第二份
-    try {
-      file.delete()
-    } catch {
-      // 已经不在或系统自己清了，都不影响导入
-    }
-  }
+  const text = await new File(asset.uri).text()
+  return { name: asset.name, text }
 }
